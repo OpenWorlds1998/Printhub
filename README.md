@@ -1,7 +1,3 @@
-[README.md](https://github.com/user-attachments/files/36333661/README.md)
-# Printhub
-A hub where I have a live view and acces
-
 # Printer Hub
 
 A local web app for your Elegoo Centauri Carbon 2 and Bambu Lab printers. It runs on your own computer and talks to the printers over your home network. Nothing goes through the cloud.
@@ -64,4 +60,3 @@ Your browser opens http://localhost:8080. Options: `--port 9000`, `--no-browser`
 - `mesh.py`: bed mesh capture and storage
 - `index.html`: the interface
 - `build_exe.bat`, `.github/workflows/build-exe.yml`: build the portable .exe
-s to each of my printers

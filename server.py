@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Printer Hub - a local web app for Elegoo Centauri Carbon 2 and Bambu Lab printers.
+
+Run:   python server.py              (opens http://localhost:8080)
+Opts:  --port 9000  --host 0.0.0.0 (reach it from other devices)  --no-browser
+"""
+import argparse
+import ipaddress
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from drivers import CC2Driver, Manager, PrinterError
+from mesh import MeshCapture, MeshStore
+
+# Bundled files live in the PyInstaller temp dir; data lives next to the .exe.
+if getattr(sys, "frozen", False):
+    BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    DATA_DIR = Path(sys.executable).resolve().parent / "PrinterHubData"
+else:
+    BUNDLE_DIR = Path(__file__).resolve().parent
+    DATA_DIR = BUNDLE_DIR / "data"
+INDEX_FILE = BUNDLE_DIR / "index.html"
+DATA_FILE = DATA_DIR / "printers.json"
+MAX_UPLOAD = 2 * 1024 ** 3
+SAFE_NAME = re.compile(r"^[^/\\:*?\"<>|\x00-\x1f]{1,200}$")
+
+_lock = threading.Lock()
+STORE = MeshStore(DATA_DIR / "meshes")
+MANAGER = Manager(mesh_factory=lambda: MeshCapture(STORE))
+
+
+def load_printers():
+    try:
+        return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def save_printers(printers):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = DATA_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(printers, indent=2), encoding="utf-8")
+    os.replace(tmp, DATA_FILE)
+    try:
+        os.chmod(DATA_FILE, 0o600)  # access codes live here
+    except OSError:
+        pass
+    MANAGER.sync(printers)
+
+
+def validate(payload):
+    t = str(payload.get("type", "")).strip().lower()
+    if t not in ("elegoo", "bambu"):
+        raise ValueError("Type must be 'elegoo' or 'bambu'")
+    name = str(payload.get("name", "")).strip()
+    if not name or len(name) > 60:
+        raise ValueError("Name must be 1-60 characters")
+    ip = str(payload.get("ip", "")).strip()
+    try:
+        ipaddress.IPv4Address(ip)
+    except ValueError:
+        raise ValueError("Enter a valid IP address, like 192.168.1.50") from None
+    code = str(payload.get("access_code", "")).strip()
+    if not code or len(code) > 64:
+        raise ValueError("Enter the printer's access code")
+    serial = str(payload.get("serial", "")).strip()[:40]
+    if serial and not re.fullmatch(r"[A-Za-z0-9_-]+", serial):
+        raise ValueError("The serial number can only contain letters, numbers, - and _")
+    if t == "bambu" and not serial:
+        raise ValueError("Bambu printers need the serial number for live status")
+    out = {"type": t, "name": name, "ip": ip, "access_code": code, "serial": serial}
+    if t == "bambu":
+        out["camera"] = "rtsp" if payload.get("camera") == "rtsp" else "jpeg"
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    # ------------------------------------------------------------ helpers
+    def _send(self, status, body=b"", ctype="application/json"):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status, obj):
+        self._send(status, json.dumps(obj).encode("utf-8"))
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 100_000:
+            raise ValueError("Request too large")
+        try:
+            return json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            raise ValueError("Invalid JSON") from None
+
+    def _route(self):
+        url = urlparse(self.path)
+        return [unquote(p) for p in url.path.strip("/").split("/") if p], parse_qs(url.query)
+
+    def _driver(self, pid):
+        d = MANAGER.get(pid)
+        if not d:
+            raise LookupError("Printer not found")
+        return d
+
+    def _same_origin(self):
+        # Block other websites from driving the API through your browser.
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host", "")
+        return not origin or urlparse(origin).netloc == host
+
+    def _dispatch(self, fn):
+        try:
+            if self.command != "GET" and not self._same_origin():
+                return self._json(403, {"error": "Cross-site request blocked"})
+            fn()
+        except (ValueError, PrinterError) as e:
+            self._json(400, {"error": str(e)})
+        except LookupError as e:
+            self._json(404, {"error": str(e)})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            self._json(500, {"error": f"Unexpected error: {e}"})
+
+    # ------------------------------------------------------------- routes
+    def do_GET(self):
+        self._dispatch(self._get)
+
+    def do_POST(self):
+        self._dispatch(self._post)
+
+    def do_PUT(self):
+        self._dispatch(self._put)
+
+    def do_DELETE(self):
+        self._dispatch(self._delete)
+
+    def _get(self):
+        parts, q = self._route()
+        if parts in ([], ["index.html"]):
+            return self._send(200, INDEX_FILE.read_bytes(), "text/html; charset=utf-8")
+        if parts == ["api", "printers"]:
+            return self._json(200, load_printers())
+        if parts == ["api", "status"]:
+            return self._json(200, MANAGER.statuses())
+        if len(parts) >= 4 and parts[:2] == ["api", "printers"]:
+            d, what = self._driver(parts[2]), parts[3]
+            if what == "camera.jpg":
+                after = float((q.get("after") or ["0"])[0] or 0)
+                jpg, ts = d.feed.get(after=after)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(jpg)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Frame-Time", repr(ts))
+                self.end_headers()
+                self.wfile.write(jpg)
+                return
+            if what == "files" and len(parts) == 4:
+                return self._json(200, d.list_files())
+            if what == "files" and len(parts) == 5:
+                return self._json(200, self._cc2(d).file_detail(parts[4]))
+            if what == "canvas":
+                return self._json(200, self._cc2(d).canvas())
+            if what == "mesh":
+                return self._get_mesh(d, parts[4:], q)
+        raise LookupError("Not found")
+
+    def _post(self):
+        parts, _ = self._route()
+        if parts == ["api", "printers"]:
+            clean = validate(self._body())
+            with _lock:
+                printers = load_printers()
+                if any(p["ip"] == clean["ip"] for p in printers):
+                    raise ValueError(f"A printer with IP {clean['ip']} already exists")
+                clean["id"] = uuid.uuid4().hex[:10]
+                printers.append(clean)
+                save_printers(printers)
+            return self._json(201, clean)
+        if len(parts) >= 4 and parts[:2] == ["api", "printers"]:
+            d, what = self._driver(parts[2]), parts[3]
+            if what == "command":
+                d.command(str(self._body().get("action")))
+                return self._json(200, {"ok": True})
+            if what == "print":
+                b = self._body()
+                self._cc2(d).start_print(str(b.get("file", "")), b.get("slot_map") or [],
+                                         leveling=b.get("leveling", True),
+                                         timelapse=b.get("timelapse", False))
+                return self._json(200, {"ok": True})
+            if what == "mesh":
+                return self._post_mesh(d, parts[4:])
+        raise LookupError("Not found")
+
+    def _put(self):
+        parts, q = self._route()
+        if len(parts) == 3 and parts[:2] == ["api", "printers"]:
+            clean = validate(self._body())
+            with _lock:
+                printers = load_printers()
+                target = next((p for p in printers if p["id"] == parts[2]), None)
+                if not target:
+                    raise LookupError("Printer not found")
+                if any(p["ip"] == clean["ip"] and p["id"] != target["id"] for p in printers):
+                    raise ValueError(f"A printer with IP {clean['ip']} already exists")
+                target.clear()
+                target.update(clean, id=parts[2])
+                save_printers(printers)
+            return self._json(200, target)
+        if len(parts) == 4 and parts[:2] == ["api", "printers"] and parts[3] == "files":
+            return self._upload(self._driver(parts[2]), (q.get("name") or [""])[0])
+        raise LookupError("Not found")
+
+    def _delete(self):
+        parts, _ = self._route()
+        if len(parts) == 3 and parts[:2] == ["api", "printers"]:
+            with _lock:
+                printers = load_printers()
+                remaining = [p for p in printers if p["id"] != parts[2]]
+                if len(remaining) == len(printers):
+                    raise LookupError("Printer not found")
+                save_printers(remaining)
+            return self._json(200, {"ok": True})
+        if len(parts) == 5 and parts[:2] == ["api", "printers"]:
+            d = self._driver(parts[2])
+            if parts[3] == "files":
+                d.delete_file(parts[4])
+                return self._json(200, {"ok": True})
+            if parts[3] == "mesh":
+                STORE.delete(parts[2], parts[4])
+                return self._json(200, {"ok": True})
+        raise LookupError("Not found")
+
+    # ------------------------------------------------------------ features
+    @staticmethod
+    def _cc2(d):
+        if not isinstance(d, CC2Driver):
+            raise PrinterError("This is only available for the Centauri Carbon 2.")
+        return d
+
+    def _upload(self, d, name):
+        name = os.path.basename(name.strip())
+        if not SAFE_NAME.match(name):
+            raise ValueError("That file name isn't allowed")
+        if not name.lower().endswith((".gcode", ".3mf")):
+            raise ValueError("Only .gcode and .3mf files can be uploaded")
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 < size <= MAX_UPLOAD:
+            raise ValueError("The file is empty or too large")
+        fd, tmp = tempfile.mkstemp(suffix=".upload")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                left = size
+                while left:
+                    block = self.rfile.read(min(left, 1024 * 1024))
+                    if not block:
+                        raise ValueError("Upload interrupted")
+                    fh.write(block)
+                    left -= len(block)
+            d.upload_file(name, tmp, size)
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        self._json(200, {"ok": True})
+
+    def _get_mesh(self, d, rest, q):
+        self._cc2(d)
+        if not rest:
+            return self._json(200, {"capture": d.mesh.snapshot(), "saved": STORE.list(d.p["id"])})
+        return self._json(200, STORE.read(d.p["id"], rest[0]))
+
+    def _post_mesh(self, d, rest):
+        self._cc2(d)
+        action = rest[0] if rest else ""
+        if action == "arm":
+            d._require_connected()
+            d.mesh.arm(d.p)
+        elif action == "cancel":
+            d.mesh.cancel()
+        elif action == "finish":
+            d.mesh.finish()
+        else:
+            raise LookupError("Not found")
+        self._json(200, d.mesh.snapshot())
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Printer Hub")
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other devices on your network connect")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    MANAGER.sync(load_printers())
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError:
+        sys.exit(f"Port {args.port} is in use. Is Printer Hub already running? Try --port 8090.")
+    url = f"http://localhost:{args.port}"
+    print(f"Printer Hub is running at {url}")
+    print(f"Data folder: {DATA_DIR}")
+    print("Keep this window open while you use it. Press Ctrl+C to stop.")
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+
+
+if __name__ == "__main__":
+    main()

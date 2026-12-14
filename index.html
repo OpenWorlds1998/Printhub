@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printer Hub</title>
+<style>
+  :root {
+    --bg: #f3f4f6; --panel: #fff; --ink: #1b1e23; --muted: #6b7280; --line: #e2e5ea; --soft: #f7f8fa;
+    --elegoo: #e4572e; --bambu: #16a34a; --accent: #2b59c3; --danger: #c62828; --warn: #b7791f;
+    --ok: #15803d; --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121417; --panel: #1b1e23; --ink: #e8eaed; --muted: #9aa0a6; --line: #2c3037; --soft: #22262c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14.5px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+           padding: 1rem 2rem; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  h1 { font-size: 1.2rem; margin: 0; }
+  main { max-width: 1240px; margin: 0 auto; padding: 1.25rem 2rem 3rem; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--panel); color: var(--ink); padding: .42rem .8rem; }
+  button:hover:not(:disabled) { filter: brightness(.95); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button.small { padding: .2rem .5rem; font-size: .8rem; }
+  .tabs { display: flex; gap: .4rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .tab { border-radius: 999px; padding: .35rem .95rem; }
+  .tab[aria-selected="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .tab .count { opacity: .65; margin-left: .35rem; }
+  section h2 { font-size: .95rem; display: flex; align-items: center; gap: .5rem; margin: 1.4rem 0 .7rem; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+          border-top: 4px solid var(--c); display: flex; flex-direction: column; }
+  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; padding: .9rem 1rem .3rem; }
+  .card h3 { margin: 0; font-size: 1.05rem; }
+  .model { color: var(--muted); font-size: .8rem; }
+  .badge { font-size: .75rem; font-weight: 600; padding: .15rem .55rem; border-radius: 999px; white-space: nowrap;
+           background: var(--soft); color: var(--muted); text-transform: capitalize; }
+  .badge.printing, .badge.preparing { background: #dbe6ff; color: #1e44a3; }
+  .badge.paused, .badge.pausing, .badge.busy { background: #fdf0d5; color: #8a5a00; }
+  .badge.finished { background: #dcf5e3; color: #11602c; }
+  .badge.offline, .badge.error, .badge.failed, .badge.setup, .badge.stopped { background: #fde2e1; color: #9b1c1c; }
+  .live { padding: .3rem 1rem .6rem; }
+  .msg { font-size: .82rem; color: var(--danger); margin: .2rem 0 .4rem; }
+  .detail { font-size: .82rem; color: var(--muted); margin: 0 0 .3rem; }
+  .job { font-size: .85rem; margin-bottom: .35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar { height: 8px; background: var(--soft); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+  .bar > div { height: 100%; background: var(--accent); transition: width .5s; }
+  .jobmeta { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); margin: .25rem 0 .5rem; }
+  .temps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+  .temp { background: var(--soft); border-radius: 8px; padding: .35rem .5rem; }
+  .temp small { display: block; color: var(--muted); font-size: .72rem; }
+  .temp b { font-size: .95rem; font-variant-numeric: tabular-nums; }
+  .temp span { color: var(--muted); font-size: .78rem; }
+  .controls, .tools { display: flex; gap: .4rem; flex-wrap: wrap; padding: 0 1rem .7rem; }
+  .tools { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: auto; }
+  .cam { margin: 0 1rem .7rem; background: #000; border-radius: 8px; overflow: hidden; position: relative; min-height: 60px; }
+  .cam img { width: 100%; display: block; }
+  .cam .cam-msg { color: #ddd; font-size: .82rem; padding: 1rem; position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .info { font-size: .8rem; color: var(--muted); padding: 0 1rem .6rem; display: flex; gap: .8rem; flex-wrap: wrap; align-items: center; }
+  .info code { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--ink); }
+  .empty { color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); padding: 1.2rem; text-align: center; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--panel); color: var(--ink); max-height: 90vh; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dlg-body { padding: 1.3rem; }
+  .dlg-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .9rem; }
+  .dlg-head h2 { margin: 0; font-size: 1.1rem; }
+  #dlg { width: min(460px, 94vw); }
+  #filesDlg, #meshDlg { width: min(960px, 96vw); }
+  #printDlg { width: min(560px, 96vw); }
+  form { display: grid; gap: .85rem; }
+  label { display: grid; gap: .3rem; font-size: .88rem; font-weight: 600; }
+  label small, .hint { font-weight: 400; color: var(--muted); font-size: .8rem; }
+  input, select { font: inherit; padding: .5rem .65rem; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .check { display: flex; gap: .5rem; align-items: center; font-weight: 500; }
+  .type-pick { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .type-pick label { display: flex; align-items: center; gap: .5rem; font-weight: 500; border: 1px solid var(--line); border-radius: 8px; padding: .5rem .65rem; cursor: pointer; }
+  .type-pick label:has(input:checked) { border-color: var(--accent); outline: 1px solid var(--accent); }
+  .error { color: var(--danger); font-size: .88rem; min-height: 1.2em; margin: 0; }
+  .form-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+  th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: .78rem; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .fname { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,.25); vertical-align: middle; }
+  .swatches { display: flex; gap: 3px; }
+  .uploadbar { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; flex-wrap: wrap; }
+  .progress-inline { flex: 1; min-width: 160px; }
+  .maprow { display: grid; grid-template-columns: 120px 1fr; gap: .6rem; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+  .tool { display: flex; align-items: center; gap: .45rem; font-weight: 600; font-size: .88rem; }
+  .trays { display: flex; gap: .4rem; flex-wrap: wrap; }
+  .tray { display: flex; align-items: center; gap: .4rem; padding: .3rem .55rem; border-radius: 8px; font-size: .8rem; }
+  .tray[aria-pressed="true"] { border-color: var(--accent); outline: 2px solid var(--accent); }
+  .tray .swatch { width: 18px; height: 18px; }
+  .warn { background: #fdf0d5; color: #6b4600; padding: .5rem .7rem; border-radius: 8px; font-size: .84rem; }
+  .mesh-wrap { display: grid; grid-template-columns: 280px 1fr; gap: 1.2rem; }
+  @media (max-width: 760px) { .mesh-wrap { grid-template-columns: 1fr; } }
+  .panel { background: var(--soft); border-radius: 10px; padding: .8rem; margin-bottom: .8rem; }
+  .panel h3 { margin: 0 0 .4rem; font-size: .9rem; }
+  .saved { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+  .saved li { display: flex; align-items: center; gap: .4rem; padding: .35rem .2rem; border-bottom: 1px solid var(--line); font-size: .82rem; }
+  .saved li.active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .saved .when { flex: 1; cursor: pointer; }
+  .heat { border-collapse: separate; border-spacing: 2px; width: 100%; table-layout: fixed; }
+  .heat td { border: none; text-align: center; font-size: .66rem; padding: .45rem 0; border-radius: 3px; color: #111; font-variant-numeric: tabular-nums; }
+  .heat th { border: none; font-size: .64rem; text-align: center; padding: 0; color: var(--muted); }
+  .heat td.miss { background: var(--line); }
+  .stats { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .85rem; margin: .5rem 0 .8rem; }
+  .stats b { font-variant-numeric: tabular-nums; }
+  .legend { height: 10px; border-radius: 99px; background: linear-gradient(90deg, #2c5fb8, #f5f5f5, #c8341f); margin-top: .4rem; }
+  .legend-labels { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); }
+  .hidden { display: none !important; }
+  #toast { position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--panel);
+           padding: .55rem 1rem; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 100; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Printer Hub</h1>
+  <button class="primary" id="addBtn">+ Add printer</button>
+</header>
+
+<main>
+  <div class="tabs" role="tablist">
+    <button class="tab" data-filter="all" aria-selected="true">All<span class="count" id="c-all"></span></button>
+    <button class="tab" data-filter="elegoo" aria-selected="false">Elegoo Centauri Carbon 2<span class="count" id="c-elegoo"></span></button>
+    <button class="tab" data-filter="bambu" aria-selected="false">Bambu Lab<span class="count" id="c-bambu"></span></button>
+  </div>
+  <section data-group="elegoo">
+    <h2><span class="dot" style="background:var(--elegoo)"></span>Elegoo Centauri Carbon 2</h2>
+    <div class="grid" id="list-elegoo"></div>
+  </section>
+  <section data-group="bambu">
+    <h2><span class="dot" style="background:var(--bambu)"></span>Bambu Lab</h2>
+    <div class="grid" id="list-bambu"></div>
+  </section>
+</main>
+
+<!-- Add / edit printer -->
+<dialog id="dlg">
+  <form id="printerForm" class="dlg-body" novalidate>
+    <div class="dlg-head"><h2 id="formTitle">Add printer</h2></div>
+    <div>
+      <div style="font-size:.88rem;font-weight:600;margin-bottom:.3rem">Printer type</div>
+      <div class="type-pick">
+        <label><input type="radio" name="type" value="elegoo" checked> Elegoo CC2</label>
+        <label><input type="radio" name="type" value="bambu"> Bambu Lab</label>
+      </div>
+    </div>
+    <label>Name <input name="name" maxlength="60" placeholder="e.g. Workshop CC2" required></label>
+    <label>IP address <input name="ip" placeholder="192.168.1.50" inputmode="decimal" required></label>
+    <label>Access code <small id="codeHint">On the printer: Settings › LAN Only (same code your slicer uses)</small>
+      <input name="access_code" maxlength="64" autocomplete="off" required></label>
+    <label id="serialLabel">Serial number <small id="serialHint">Optional. Found automatically if left blank.</small>
+      <input name="serial" maxlength="40" autocomplete="off"></label>
+    <label id="cameraField" class="hidden">Camera type
+      <select name="camera">
+        <option value="jpeg">P1 / A1 series</option>
+        <option value="rtsp">X1 / H2 series (needs ffmpeg)</option>
+      </select></label>
+    <p class="error" id="formError"></p>
+    <div class="form-actions">
+      <button type="button" data-close>Cancel</button>
+      <button type="submit" class="primary" id="saveBtn">Save printer</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Files -->
+<dialog id="filesDlg">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2 id="filesTitle">Files</h2><button data-close>Close</button></div>
+    <div class="uploadbar">
+      <input type="file" id="fileInput" accept=".gcode,.3mf" class="hidden">
+      <button class="primary" id="uploadBtn">Upload file…</button>
+      <div class="progress-inline hidden" id="upProg"><div class="bar"><div style="width:0"></div></div>
+        <div class="hint" id="upText"></div></div>
+      <button id="refreshFiles">Refresh</button>
+    </div>
+    <div id="filesBody"></div>
+  </div>
+</dialog>
+
+<!-- Start print with CANVAS mapping -->
+<dialog id="printDlg">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2>Start print</h2></div>
+    <div class="job" id="printFile"></div>
+    <div id="mapBody" style="margin:.6rem 0 1rem"></div>
+    <div style="display:grid;gap:.4rem;margin-bottom:1rem">
+      <label class="check"><input type="checkbox" id="optLevel" checked> Auto bed leveling before printing</label>
+      <label class="check"><input type="checkbox" id="optLapse"> Record a timelapse</label>
+    </div>
+    <p class="error" id="printError"></p>
+    <div class="form-actions">
+      <button data-close>Cancel</button>
+      <button class="primary" id="startBtn">Start print</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Bed mesh -->
+<dialog id="meshDlg">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2 id="meshTitle">Bed mesh</h2><button data-close>Close</button></div>
+    <div class="mesh-wrap">
+      <div>
+        <div class="panel">
+          <h3>Capture</h3>
+          <div class="hint" id="capMsg"></div>
+          <div class="hint" id="capCount" style="margin:.3rem 0"></div>
+          <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.5rem">
+            <button class="primary small" id="armBtn">Arm capture</button>
+            <button class="small hidden" id="finishBtn">Save now</button>
+            <button class="small danger hidden" id="cancelCapBtn">Cancel</button>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Saved meshes</h3>
+          <div class="hint" style="margin-bottom:.4rem">Click to view. Tick two to compare.</div>
+          <ul class="saved" id="savedList"></ul>
+        </div>
+      </div>
+      <div>
+        <div id="meshTitle2" style="font-weight:600"></div>
+        <div class="stats" id="meshStats"></div>
+        <div id="meshView" class="empty">Arm a capture, then run Auto Bed Leveling on the printer's touchscreen. The mesh appears here.</div>
+        <div id="legendWrap" class="hidden">
+          <div class="legend"></div>
+          <div class="legend-labels"><span id="lgLo"></span><span id="lgMid"></span><span id="lgHi"></span></div>
+          <div class="hint" style="margin-top:.4rem">Viewed from the front of the printer: back of the bed at the top. Values in mm.
+            Rebuilt from the probe positions the printer reports, so treat it as a close picture rather than a calibration.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const MODELS = { elegoo: "Elegoo Centauri Carbon 2", bambu: "Bambu Lab" };
+const ACTIVE = ["printing", "preparing", "paused", "pausing"];
+let printers = [], statuses = {}, filter = "all", editingId = null;
+const camOpen = new Set();
+
+// ---------------------------------------------------------------- helpers
+async function api(method, url, body, timeoutMs = 30000) {
+  let res;
+  try {
+    res = await fetch(url, { method, headers: { "Content-Type": "application/json" },
+                             body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    if (e.name === "TimeoutError") throw new Error("Printer Hub didn't answer in time. The printer may be offline or busy.");
+    throw new Error("Can't reach Printer Hub. Is its window still open?");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3200);
+}
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const color = c => /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c || "") ? (c.startsWith("#") ? c : "#" + c).slice(0, 7) : "#999";
+const fmtTemp = (v, t) => v == null ? "–" : `<b>${Math.round(v)}°</b>${t ? `<span> / ${Math.round(t)}°</span>` : ""}`;
+const fmtMin = m => m == null ? "" : m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m left` : `${Math.round(m)}m left`;
+const fmtSecs = s => s == null ? "" : fmtMin(s / 60).replace(" left", "");
+const fmtSize = b => b == null ? "" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+const fmtDate = t => t ? new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+const printerById = id => printers.find(p => p.id === id);
+
+// ---------------------------------------------------------------- cards
+function card(p) {
+  const isCC2 = p.type === "elegoo";
+  return `<article class="card" style="--c:${isCC2 ? "var(--elegoo)" : "var(--bambu)"}" data-id="${p.id}">
+    <div class="card-head">
+      <div><h3>${esc(p.name)}</h3><div class="model">${MODELS[p.type]}</div></div>
+      <span class="badge" data-badge>connecting</span>
+    </div>
+    <div class="live" data-live></div>
+    <div class="controls">
+      <button data-act="pause">Pause</button><button data-act="resume">Resume</button>
+      <button class="danger" data-act="stop">Stop</button>
+    </div>
+    <div class="cam ${camOpen.has(p.id) ? "" : "hidden"}" data-cam></div>
+    <div class="info">IP <code>${esc(p.ip)}</code>
+      <span>Code <code data-code="${esc(p.access_code)}">••••••</code> <button class="small" data-act="reveal">Show</button></span>
+      ${p.serial ? `<span>SN <code>${esc(p.serial)}</code></span>` : ""}</div>
+    <div class="tools">
+      <button data-act="camera">${camOpen.has(p.id) ? "Hide camera" : "Camera"}</button>
+      <button data-act="files">Files</button>
+      ${isCC2 ? `<button data-act="mesh">Bed mesh</button>` : ""}
+      <span style="flex:1"></span>
+      <button data-act="edit">Edit</button><button class="danger" data-act="delete">Delete</button>
+    </div>
+  </article>`;
+}
+
+function renderCards() {
+  for (const type of ["elegoo", "bambu"]) {
+    const list = printers.filter(p => p.type === type).sort((a, b) => a.name.localeCompare(b.name));
+    $(`#list-${type}`).innerHTML = list.length ? list.map(card).join("") :
+      `<div class="empty">No ${MODELS[type]} printers yet. Click <b>+ Add printer</b> to add one.</div>`;
+    $(`#c-${type}`).textContent = list.length;
+    document.querySelector(`section[data-group="${type}"]`).classList.toggle("hidden", filter !== "all" && filter !== type);
+  }
+  $("#c-all").textContent = printers.length;
+  for (const id of camOpen) startCam(id);
+  renderLive();
+}
+
+function renderLive() {
+  document.querySelectorAll(".card").forEach(el => {
+    const s = statuses[el.dataset.id] || { state: "connecting" };
+    const state = s.connected === false && s.state === "connecting" ? "connecting" : s.state;
+    const badge = el.querySelector("[data-badge]");
+    badge.className = "badge " + state; badge.textContent = state;
+    const active = ACTIVE.includes(state);
+    let html = "";
+    if (s.error) html += `<div class="msg">${esc(s.error)}</div>`;
+    if (s.detail) html += `<div class="detail">${esc(s.detail)}</div>`;
+    if (active) {
+      const pct = s.progress ?? 0;
+      html += `<div class="job" title="${esc(s.file)}">${esc(s.file || "Printing")}</div>
+        <div class="bar"><div style="width:${pct}%"></div></div>
+        <div class="jobmeta"><span>${Math.round(pct)}%${s.layer != null ? ` · layer ${s.layer}${s.total_layers ? " / " + s.total_layers : ""}` : ""}</span>
+        <span>${fmtMin(s.remaining_min)}</span></div>`;
+    }
+    if (s.connected) html += `<div class="temps">
+        <div class="temp"><small>Nozzle</small>${fmtTemp(s.nozzle, s.nozzle_target)}</div>
+        <div class="temp"><small>Bed</small>${fmtTemp(s.bed, s.bed_target)}</div>
+        <div class="temp"><small>Chamber</small>${fmtTemp(s.chamber)}</div></div>`;
+    el.querySelector("[data-live]").innerHTML = html;
+    const on = !!s.connected;
+    el.querySelector('[data-act="pause"]').disabled = !on || !["printing", "preparing"].includes(state);
+    el.querySelector('[data-act="resume"]').disabled = !on || state !== "paused";
+    el.querySelector('[data-act="stop"]').disabled = !on || !active;
+  });
+}
+
+async function loadPrinters() {
+  try { printers = await api("GET", "/api/printers"); renderCards(); }
+  catch (e) { toast("Couldn't load printers: " + e.message); }
+}
+async function pollStatus() {
+  try { statuses = await api("GET", "/api/status"); renderLive(); } catch { /* server restarting */ }
+  setTimeout(pollStatus, 2000);
+}
+
+// ---------------------------------------------------------------- camera
+// The page fetches single frames in a loop. Printer Hub keeps one connection to
+// each camera and drops it when nobody is watching, so nothing is ever left open.
+const camLoops = new Set();
+function camBox(id) { return document.querySelector(`.card[data-id="${id}"] [data-cam]`); }
+function startCam(id) {
+  const box = camBox(id);
+  if (!box) return;
+  box.classList.remove("hidden");
+  if (!box.querySelector("img")) box.innerHTML = `<img alt="Camera"><div class="cam-msg">Connecting to camera…</div>`;
+  if (camLoops.has(id)) return;
+  camLoops.add(id);
+  (async () => {
+    let after = 0, url = null;
+    while (camOpen.has(id) && printerById(id)) {
+      const box = camBox(id);
+      if (!box) { await new Promise(r => setTimeout(r, 500)); continue; }
+      let wait = 250;
+      try {
+        const res = await fetch(`/api/printers/${id}/camera.jpg?after=${after}`, { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Camera unavailable.");
+        after = parseFloat(res.headers.get("X-Frame-Time")) || 0;
+        const next = URL.createObjectURL(await res.blob());
+        let img = box.querySelector("img");
+        if (!img) { box.innerHTML = `<img alt="Camera">`; img = box.querySelector("img"); }
+        img.src = next; if (url) URL.revokeObjectURL(url); url = next;
+        box.querySelector(".cam-msg")?.remove();
+      } catch (e) {
+        const msg = e.name === "TimeoutError" ? "The camera isn't responding." : e.message;
+        let m = box.querySelector(".cam-msg");
+        if (!m) { m = document.createElement("div"); m.className = "cam-msg"; box.append(m); }
+        m.textContent = msg + " Retrying…";
+        wait = 5000;
+      }
+      await new Promise(r => setTimeout(r, wait));
+    }
+    if (url) URL.revokeObjectURL(url);
+    camLoops.delete(id);
+  })();
+}
+function stopCam(id) {
+  camOpen.delete(id);
+  const box = camBox(id);
+  if (box) { box.innerHTML = ""; box.classList.add("hidden"); }
+}
+
+// ---------------------------------------------------------------- add / edit
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+function openForm(p = null) {
+  editingId = p?.id ?? null;
+  const f = $("#printerForm"); f.reset();
+  $("#formTitle").textContent = p ? "Edit printer" : "Add printer";
+  $("#saveBtn").textContent = p ? "Save changes" : "Save printer";
+  $("#formError").textContent = "";
+  if (p) {
+    f.type.value = p.type; f.name.value = p.name; f.ip.value = p.ip; f.access_code.value = p.access_code;
+    f.serial.value = p.serial || ""; f.camera.value = p.camera || "jpeg";
+  } else if (filter !== "all") f.type.value = filter;
+  syncType(); $("#dlg").showModal(); f.name.focus();
+}
+function syncType() {
+  const bambu = $("#printerForm").type.value === "bambu";
+  $("#cameraField").classList.toggle("hidden", !bambu);
+  $("#serialHint").textContent = bambu ? "Required. Printer screen: Settings › Device." : "Optional. Found automatically if left blank.";
+  $("#codeHint").textContent = bambu ? "Printer screen: Settings › WLAN / LAN Only" : "On the printer: Settings › LAN Only (same code your slicer uses)";
+}
+document.querySelectorAll('input[name="type"]').forEach(r => r.addEventListener("change", syncType));
+$("#printerForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, err = $("#formError");
+  const data = { type: f.type.value, name: f.name.value.trim(), ip: f.ip.value.trim(),
+                 access_code: f.access_code.value.trim(), serial: f.serial.value.trim(), camera: f.camera.value };
+  if (!data.name) return err.textContent = "Please enter a name.";
+  if (!IPV4.test(data.ip)) return err.textContent = "Please enter a valid IP address, like 192.168.1.50.";
+  if (!data.access_code) return err.textContent = "Please enter the access code.";
+  if (data.type === "bambu" && !data.serial) return err.textContent = "Bambu printers need the serial number.";
+  const save = $("#saveBtn"), label = save.textContent;
+  save.disabled = true; save.textContent = "Saving…"; err.textContent = "";
+  try {
+    if (editingId) await api("PUT", `/api/printers/${editingId}`, data);
+    else await api("POST", "/api/printers", data);
+    $("#dlg").close(); toast(editingId ? "Printer updated" : "Printer added"); loadPrinters();
+  } catch (ex) { err.textContent = ex.message; }
+  finally { save.disabled = false; save.textContent = label; }
+});
+
+// ---------------------------------------------------------------- files
+let filesPrinter = null;
+async function openFiles(p) {
+  filesPrinter = p;
+  $("#filesTitle").textContent = `Files on ${p.name}`;
+  $("#filesDlg").showModal();
+  loadFiles();
+}
+async function loadFiles() {
+  const p = filesPrinter, body = $("#filesBody");
+  body.innerHTML = `<div class="hint">Loading files…</div>`;
+  try {
+    const files = await api("GET", `/api/printers/${p.id}/files`, null, 45000);
+    if (!files.length) { body.innerHTML = `<div class="empty">No files yet. Upload one above.</div>`; return; }
+    const cc2 = p.type === "elegoo";
+    body.innerHTML = `<table><thead><tr><th>Name</th>${cc2 ? "<th>Colors</th><th>Est. time</th><th>Added</th>" : ""}<th>Size</th><th></th></tr></thead><tbody>
+      ${files.map(f => `<tr data-name="${esc(f.name)}">
+        <td class="fname" title="${esc(f.name)}">${esc(f.name)}</td>
+        ${cc2 ? `<td><div class="swatches">${(f.colors || []).map(c => `<span class="swatch" title="T${c.t}: ${esc(c.name)}" style="background:${color(c.color)}"></span>`).join("")}</div></td>
+        <td class="num">${fmtSecs(f.print_time)}</td><td class="num">${fmtDate(f.time)}</td>` : ""}
+        <td class="num">${fmtSize(f.size)}</td>
+        <td style="text-align:right;white-space:nowrap">
+          ${cc2 ? `<button class="small primary" data-file-act="print">Print…</button>` : ""}
+          <button class="small danger" data-file-act="delete">Delete</button></td></tr>`).join("")}
+      </tbody></table>
+      ${cc2 ? "" : `<p class="hint">Shows .3mf and .gcode files in the root of the printer's storage. Start Bambu prints from your slicer or the printer.</p>`}`;
+    body._files = files;
+  } catch (e) { body.innerHTML = `<div class="msg">Couldn't load the files: ${esc(e.message)}</div>`; }
+}
+$("#refreshFiles").onclick = loadFiles;
+$("#uploadBtn").onclick = () => $("#fileInput").click();
+$("#fileInput").onchange = () => {
+  const file = $("#fileInput").files[0]; $("#fileInput").value = "";
+  if (!file) return;
+  if (!/\.(gcode|3mf)$/i.test(file.name)) return toast("Only .gcode and .3mf files can be uploaded.");
+  const p = filesPrinter, prog = $("#upProg"), bar = prog.querySelector(".bar > div");
+  prog.classList.remove("hidden"); $("#uploadBtn").disabled = true;
+  const xhr = new XMLHttpRequest();
+  xhr.open("PUT", `/api/printers/${p.id}/files?name=${encodeURIComponent(file.name)}`);
+  xhr.upload.onprogress = e => { const pct = e.loaded / e.total * 100; bar.style.width = pct + "%";
+    $("#upText").textContent = pct < 100 ? `Uploading ${file.name}… ${Math.round(pct)}%` : `Sending ${file.name} to the printer…`; };
+  xhr.onloadend = () => {
+    $("#uploadBtn").disabled = false; prog.classList.add("hidden"); bar.style.width = "0";
+    let err; try { err = JSON.parse(xhr.responseText).error; } catch {}
+    if (xhr.status === 200) { toast(`Uploaded ${file.name}`); loadFiles(); }
+    else toast(err || "Upload failed.");
+  };
+  xhr.send(file);
+};
+$("#filesBody").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-file-act]"); if (!btn) return;
+  const name = btn.closest("tr").dataset.name, p = filesPrinter;
+  if (btn.dataset.fileAct === "delete") {
+    if (!confirm(`Delete "${name}" from ${p.name}?`)) return;
+    btn.disabled = true;
+    try { await api("DELETE", `/api/printers/${p.id}/files/${encodeURIComponent(name)}`); toast("File deleted"); loadFiles(); }
+    catch (ex) { toast(ex.message); btn.disabled = false; }
+  } else {
+    openPrint(p, $("#filesBody")._files.find(f => f.name === name));
+  }
+});
+
+// ---------------------------------------------------------------- start print + CANVAS mapping
+let printCtx = null;
+function bestTray(tool, trays, used) {
+  const hex = h => { const c = color(h).slice(1); return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); };
+  const dist = (a, b) => { const x = hex(a), y = hex(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+  const sameType = t => (t.type || "").toUpperCase() === (tool.name || "").toUpperCase();
+  const scored = trays.map(t => ({ t, s: dist(t.color, tool.color) + (sameType(t) ? 0 : 400) + (used.has(t.key) ? 60 : 0) }));
+  scored.sort((a, b) => a.s - b.s);
+  return scored[0]?.t;
+}
+async function openPrint(p, file) {
+  printCtx = { p, file, map: {} };
+  $("#printFile").textContent = file.name;
+  $("#printError").textContent = "";
+  $("#mapBody").innerHTML = `<div class="hint">Reading the file and CANVAS…</div>`;
+  $("#startBtn").disabled = true;
+  $("#printDlg").showModal();
+  try {
+    let tools = file.colors || [];
+    if (!tools.length) {
+      try { tools = (await api("GET", `/api/printers/${p.id}/files/${encodeURIComponent(file.name)}`)).colors || []; } catch {}
+    }
+    const canvas = await api("GET", `/api/printers/${p.id}/canvas`).catch(() => ({ units: [] }));
+    const trays = canvas.units.filter(u => u.connected).flatMap(u => u.trays)
+      .filter(t => t.loaded).map(t => ({ ...t, key: `${t.canvas_id}:${t.tray_id}` }));
+    printCtx.tools = tools; printCtx.trays = trays;
+    if (!trays.length) {
+      $("#mapBody").innerHTML = `<div class="warn">No CANVAS with loaded filament found. The print will use the filament in the toolhead.</div>`;
+    } else if (!tools.length) {
+      $("#mapBody").innerHTML = `<div class="warn">This file doesn't list its filaments, so the printer will choose the slot.</div>`;
+    } else {
+      const used = new Set();
+      tools.sort((a, b) => a.t - b.t).forEach(tool => { const t = bestTray(tool, trays, used); if (t) { printCtx.map[tool.t] = t.key; used.add(t.key); } });
+      renderMap();
+    }
+    $("#startBtn").disabled = false;
+  } catch (e) { $("#mapBody").innerHTML = `<div class="msg">${esc(e.message)}</div>`; }
+}
+function renderMap() {
+  const { tools, trays, map } = printCtx;
+  const multi = new Set(trays.map(t => t.canvas_id)).size > 1;
+  $("#mapBody").innerHTML = `<div class="hint" style="margin-bottom:.3rem">Choose the CANVAS slot for each filament in the file. Suggested matches are pre-selected.</div>` +
+    tools.map(tool => `<div class="maprow"><div class="tool"><span class="swatch" style="background:${color(tool.color)}"></span>T${tool.t + 1} ${esc(tool.name)}</div>
+      <div class="trays">${trays.map(t => `<button class="tray" data-tool="${tool.t}" data-key="${t.key}" aria-pressed="${map[tool.t] === t.key}"
+        title="${esc([t.brand, t.name].filter(Boolean).join(" "))}"><span class="swatch" style="background:${color(t.color)}"></span>
+        ${multi ? `C${t.canvas_id + 1}·` : ""}Slot ${t.tray_id + 1} <span class="hint">${esc(t.type)}</span></button>`).join("")}</div></div>`).join("") +
+    (tools.some(tool => trays.find(t => t.key === printCtx.map[tool.t] && (t.type || "").toUpperCase() !== (tool.name || "").toUpperCase()))
+      ? `<div class="warn" style="margin-top:.6rem">At least one slot holds a different material type than the file expects. Double-check before printing.</div>` : "");
+}
+$("#mapBody").addEventListener("click", e => {
+  const b = e.target.closest(".tray"); if (!b) return;
+  printCtx.map[b.dataset.tool] = b.dataset.key; renderMap();
+});
+$("#startBtn").onclick = async () => {
+  const { p, file, tools = [], trays = [], map } = printCtx;
+  const slot_map = trays.length && tools.length ? tools.map(tool => {
+    const [canvas_id, tray_id] = map[tool.t].split(":").map(Number); return { t: tool.t, canvas_id, tray_id }; }) : [];
+  $("#startBtn").disabled = true;
+  try {
+    await api("POST", `/api/printers/${p.id}/print`, { file: file.name, slot_map,
+      leveling: $("#optLevel").checked, timelapse: $("#optLapse").checked });
+    $("#printDlg").close(); $("#filesDlg").close(); toast(`Starting ${file.name}`);
+  } catch (ex) { $("#printError").textContent = ex.message; $("#startBtn").disabled = false; }
+};
+
+// ---------------------------------------------------------------- bed mesh
+let meshPrinter = null, meshTimer = null, meshView = null, compare = [];
+async function openMesh(p) {
+  meshPrinter = p; meshView = null; compare = [];
+  $("#meshTitle").textContent = `Bed mesh · ${p.name}`;
+  $("#meshDlg").showModal();
+  showMesh(null);
+  refreshMesh();
+}
+async function refreshMesh() {
+  clearTimeout(meshTimer);
+  if (!$("#meshDlg").open) return;
+  try {
+    const d = await api("GET", `/api/printers/${meshPrinter.id}/mesh`);
+    const c = d.capture, listening = c.state === "listening";
+    $("#capMsg").textContent = c.message;
+    $("#capCount").textContent = listening ? `${c.points ?? 0} of ${c.expected} points` : "";
+    $("#armBtn").classList.toggle("hidden", listening);
+    $("#finishBtn").classList.toggle("hidden", !listening || !c.points);
+    $("#cancelCapBtn").classList.toggle("hidden", !listening);
+    if (listening && c.live) showMesh({ x_mm: c.live.xs, y_mm: c.live.ys, z_mm: c.live.z, live: true });
+    if (c.state === "complete" && c.saved_file && meshView === null) viewSaved(c.saved_file);
+    renderSaved(d.saved);
+  } catch (e) { $("#capMsg").textContent = e.message; }
+  meshTimer = setTimeout(refreshMesh, 1500);
+}
+function renderSaved(saved) {
+  $("#savedList").innerHTML = saved.length ? saved.map(s => `<li class="${meshView === s.file ? "active" : ""}" data-file="${esc(s.file)}">
+      <input type="checkbox" data-cmp ${compare.includes(s.file) ? "checked" : ""} title="Compare">
+      <span class="when">${esc(new Date(s.captured_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }))}
+        <span class="hint">· ${s.range_mm != null ? s.range_mm.toFixed(3) + " mm range" : ""}</span></span>
+      <button class="small danger" data-del title="Delete">✕</button></li>`).join("")
+    : `<li class="hint">None yet.</li>`;
+}
+async function viewSaved(file) {
+  meshView = file; compare = [];
+  try { const m = await api("GET", `/api/printers/${meshPrinter.id}/mesh/${encodeURIComponent(file)}`); showMesh(m); }
+  catch (e) { toast(e.message); }
+}
+async function showCompare() {
+  const [a, b] = await Promise.all(compare.map(f => api("GET", `/api/printers/${meshPrinter.id}/mesh/${encodeURIComponent(f)}`)));
+  const [older, newer] = a.captured_at < b.captured_at ? [a, b] : [b, a];
+  if (JSON.stringify([older.x_mm, older.y_mm]) !== JSON.stringify([newer.x_mm, newer.y_mm]))
+    return toast("These two meshes use different probe grids, so they can't be compared point by point.");
+  const z = newer.z_mm.map((row, j) => row.map((v, i) => v == null || older.z_mm[j][i] == null ? null : v - older.z_mm[j][i]));
+  meshView = "compare";
+  showMesh({ x_mm: newer.x_mm, y_mm: newer.y_mm, z_mm: z, diff: true,
+             title: `Change from ${new Date(older.captured_at).toLocaleDateString()} to ${new Date(newer.captured_at).toLocaleDateString()}` });
+}
+function heatColor(t) { // t in [-1, 1]: blue → near-white → red
+  const lerp = (a, b, k) => Math.round(a + (b - a) * k);
+  const [lo, mid, hi] = [[44, 95, 184], [245, 245, 245], [200, 52, 31]];
+  const [from, to, k] = t < 0 ? [mid, lo, -t] : [mid, hi, t];
+  return `rgb(${lerp(from[0], to[0], k)},${lerp(from[1], to[1], k)},${lerp(from[2], to[2], k)})`;
+}
+function showMesh(m) {
+  const view = $("#meshView");
+  if (!m) { view.className = "empty"; view.innerHTML = "Arm a capture, then run Auto Bed Leveling on the printer's touchscreen. The mesh appears here.";
+            $("#meshStats").innerHTML = ""; $("#meshTitle2").textContent = ""; $("#legendWrap").classList.add("hidden"); return; }
+  const vals = m.z_mm.flat().filter(v => v != null);
+  if (!vals.length) return;
+  const min = Math.min(...vals), max = Math.max(...vals), mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const center = m.diff ? 0 : mean, span = Math.max(Math.abs(max - center), Math.abs(min - center), 0.01);
+  const rows = m.y_mm.map((y, j) => ({ y, row: m.z_mm[j] })).reverse();
+  view.className = "";
+  view.innerHTML = `<table class="heat"><tbody>${rows.map(({ y, row }) => `<tr><th>${Math.round(y)}</th>${row.map(v => v == null
+      ? `<td class="miss"></td>` : `<td style="background:${heatColor((v - center) / span)}" title="${v.toFixed(4)} mm">${(m.diff && v > 0 ? "+" : "") + v.toFixed(3)}</td>`).join("")}</tr>`).join("")}
+    <tr><th></th>${m.x_mm.map(x => `<th>${Math.round(x)}</th>`).join("")}</tr></tbody></table>`;
+  $("#meshTitle2").textContent = m.title || (m.live ? "Live capture (in progress)" : m.diff ? "" :
+    `Captured ${new Date(m.captured_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
+  $("#meshStats").innerHTML = `<span>Points <b>${vals.length}</b></span><span>Min <b>${min.toFixed(3)}</b></span>
+    <span>Max <b>${max.toFixed(3)}</b></span><span>${m.diff ? "Largest change" : "Range"} <b>${(m.diff ? Math.max(Math.abs(min), Math.abs(max)) : max - min).toFixed(3)} mm</b></span>`;
+  $("#legendWrap").classList.remove("hidden");
+  $("#lgLo").textContent = (center - span).toFixed(3); $("#lgMid").textContent = center.toFixed(3) + (m.diff ? " (no change)" : " (mean)");
+  $("#lgHi").textContent = (center + span).toFixed(3);
+}
+$("#savedList").addEventListener("click", async e => {
+  const li = e.target.closest("li[data-file]"); if (!li) return;
+  const file = li.dataset.file;
+  if (e.target.matches("[data-del]")) {
+    if (!confirm("Delete this saved mesh?")) return;
+    try { await api("DELETE", `/api/printers/${meshPrinter.id}/mesh/${encodeURIComponent(file)}`);
+          if (meshView === file) { meshView = null; showMesh(null); } refreshMesh(); } catch (ex) { toast(ex.message); }
+  } else if (e.target.matches("[data-cmp]")) {
+    compare = e.target.checked ? [...compare.filter(f => f !== file), file].slice(-2) : compare.filter(f => f !== file);
+    document.querySelectorAll("#savedList [data-cmp]").forEach(cb => cb.checked = compare.includes(cb.closest("li").dataset.file));
+    if (compare.length === 2) showCompare();
+  } else viewSaved(file);
+});
+async function meshAction(action) {
+  try { await api("POST", `/api/printers/${meshPrinter.id}/mesh/${action}`); if (action === "arm") { meshView = null; showMesh(null); } refreshMesh(); }
+  catch (ex) { toast(ex.message); }
+}
+$("#armBtn").onclick = () => meshAction("arm");
+$("#finishBtn").onclick = () => meshAction("finish");
+$("#cancelCapBtn").onclick = () => meshAction("cancel");
+
+// ---------------------------------------------------------------- events
+document.addEventListener("click", async e => {
+  const btn = e.target.closest("button"); if (!btn) return;
+  if (btn.matches("[data-close]")) return btn.closest("dialog").close();
+  if (btn.matches(".tab")) {
+    filter = btn.dataset.filter;
+    document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t === btn));
+    return renderCards();
+  }
+  const cardEl = btn.closest(".card"); if (!cardEl || !btn.dataset.act) return;
+  const p = printerById(cardEl.dataset.id);
+  switch (btn.dataset.act) {
+    case "pause": case "resume": case "stop":
+      if (btn.dataset.act === "stop" && !confirm(`Stop the print on ${p.name}? This can't be undone.`)) return;
+      btn.disabled = true;
+      try { await api("POST", `/api/printers/${p.id}/command`, { action: btn.dataset.act }); toast(`${btn.textContent} sent to ${p.name}`); }
+      catch (ex) { toast(ex.message); btn.disabled = false; }
+      break;
+    case "camera":
+      if (camOpen.has(p.id)) { stopCam(p.id); btn.textContent = "Camera"; }
+      else { camOpen.add(p.id); startCam(p.id); btn.textContent = "Hide camera"; }
+      break;
+    case "reveal": {
+      const code = cardEl.querySelector("[data-code]"), hidden = code.textContent.startsWith("•");
+      code.textContent = hidden ? code.dataset.code : "••••••"; btn.textContent = hidden ? "Hide" : "Show"; break;
+    }
+    case "files": openFiles(p); break;
+    case "mesh": openMesh(p); break;
+    case "edit": openForm(p); break;
+    case "delete":
+      if (confirm(`Remove "${p.name}" from Printer Hub? (Nothing on the printer is changed.)`)) {
+        camOpen.delete(p.id);
+        try { await api("DELETE", `/api/printers/${p.id}`); toast("Printer removed"); loadPrinters(); } catch (ex) { toast(ex.message); }
+      }
+  }
+});
+$("#addBtn").onclick = () => openForm();
+$("#meshDlg").addEventListener("close", () => clearTimeout(meshTimer));
+loadPrinters().then(pollStatus);
+</script>
+</body>
+</html>
