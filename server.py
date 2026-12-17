@@ -31,6 +31,7 @@ else:
 INDEX_FILE = BUNDLE_DIR / "index.html"
 DATA_FILE = DATA_DIR / "printers.json"
 MAX_UPLOAD = 2 * 1024 ** 3
+ALLOWED_HOSTS = None  # set in main(); None = any Host header (only when --host opens it to the network)
 SAFE_NAME = re.compile(r"^[^/\\:*?\"<>|\x00-\x1f]{1,200}$")
 
 _lock = threading.Lock()
@@ -126,6 +127,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch(self, fn):
         try:
+            # Refuse requests addressed to any other name (blocks DNS-rebinding attacks
+            # from websites that try to reach this local server through the browser).
+            if ALLOWED_HOSTS is not None and self.headers.get("Host", "").lower() not in ALLOWED_HOSTS:
+                return self._json(403, {"error": "Unexpected Host header"})
             if self.command != "GET" and not self._same_origin():
                 return self._json(403, {"error": "Cross-site request blocked"})
             fn()
@@ -172,10 +177,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(jpg)
                 return
+            storage = (q.get("storage") or ["local"])[0]
             if what == "files" and len(parts) == 4:
-                return self._json(200, d.list_files())
+                return self._json(200, d.list_files(storage))
             if what == "files" and len(parts) == 5:
-                return self._json(200, self._cc2(d).file_detail(parts[4]))
+                return self._json(200, self._cc2(d).file_detail(parts[4], storage))
+            if what == "thumb":
+                img = d.thumbnail((q.get("name") or [""])[0], storage)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png" if img[:4] == b"\x89PNG" else "image/jpeg")
+                self.send_header("Content-Length", str(len(img)))
+                self.send_header("Cache-Control", "private, max-age=600")
+                self.end_headers()
+                self.wfile.write(img)
+                return
             if what == "canvas":
                 return self._json(200, self._cc2(d).canvas())
             if what == "mesh":
@@ -203,8 +218,21 @@ class Handler(BaseHTTPRequestHandler):
                 b = self._body()
                 self._cc2(d).start_print(str(b.get("file", "")), b.get("slot_map") or [],
                                          leveling=b.get("leveling", True),
-                                         timelapse=b.get("timelapse", False))
+                                         timelapse=b.get("timelapse", False),
+                                         storage=str(b.get("storage") or "local"))
                 return self._json(200, {"ok": True})
+            if what == "control":
+                b = self._body()
+                kind = b.get("kind")
+                if kind == "temperature":
+                    d.set_temperature(nozzle=b.get("nozzle"), bed=b.get("bed"))
+                elif kind == "light":
+                    d.set_light(bool(b.get("on")))
+                elif kind == "speed":
+                    d.set_speed(b.get("mode") if isinstance(b.get("mode"), int) else -1)
+                else:
+                    raise ValueError("Unknown control")
+                return self._json(200, d.snapshot())
             if what == "mesh":
                 return self._post_mesh(d, parts[4:])
         raise LookupError("Not found")
@@ -229,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         raise LookupError("Not found")
 
     def _delete(self):
-        parts, _ = self._route()
+        parts, q = self._route()
         if len(parts) == 3 and parts[:2] == ["api", "printers"]:
             with _lock:
                 printers = load_printers()
@@ -241,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 5 and parts[:2] == ["api", "printers"]:
             d = self._driver(parts[2])
             if parts[3] == "files":
-                d.delete_file(parts[4])
+                d.delete_file(parts[4], (q.get("storage") or ["local"])[0])
                 return self._json(200, {"ok": True})
             if parts[3] == "mesh":
                 STORE.delete(parts[2], parts[4])
@@ -309,6 +337,9 @@ def main():
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
+    global ALLOWED_HOSTS
+    if args.host in ("127.0.0.1", "localhost"):
+        ALLOWED_HOSTS = {f"localhost:{args.port}", f"127.0.0.1:{args.port}"}
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     MANAGER.sync(load_printers())
     try:

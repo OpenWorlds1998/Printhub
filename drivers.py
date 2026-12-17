@@ -11,6 +11,7 @@ BambuDriver - Bambu Lab LAN mode. MQTT over TLS on 8883 (user "bblp"), camera
               on port 6000 (P1/A1) or RTSPS 322 via ffmpeg (X1/H2), files on
               the SD card over implicit FTPS (port 990).
 """
+import base64
 import ftplib
 import hashlib
 import http.client
@@ -44,7 +45,29 @@ def blank_status():
         "progress": None, "remaining_min": None, "layer": None, "total_layers": None,
         "file": None, "nozzle": None, "nozzle_target": None, "bed": None,
         "bed_target": None, "chamber": None, "updated": None,
+        "elapsed_min": None, "speed_mode": None, "light": None, "part_fan": None,
+        "model": None, "serial": None, "firmware": None, "usb": None,
     }
+
+
+STORAGES = ("local", "u-disk")
+SPEED_MODES = (0, 1, 2, 3)  # Silent 50 %, Balanced 100 %, Sport 150 %, Ludicrous 200 %
+
+
+def _storage(storage):
+    if storage not in STORAGES:
+        raise PrinterError("Unknown storage")
+    return storage
+
+
+def _temp(value, limit):
+    try:
+        v = int(round(float(value)))
+    except (TypeError, ValueError):
+        raise PrinterError("Enter a temperature in °C.") from None
+    if not 0 <= v <= limit:
+        raise PrinterError(f"Temperature must be between 0 and {limit} °C.")
+    return v
 
 
 def _num(v):
@@ -219,13 +242,25 @@ class Driver:
             self._feed = CameraFeed(self)
         return self._feed
 
-    def list_files(self):
+    def list_files(self, storage="local"):
         raise PrinterError("Not supported for this printer.")
 
     def upload_file(self, name, path, size):
         raise PrinterError("Not supported for this printer.")
 
-    def delete_file(self, name):
+    def delete_file(self, name, storage="local"):
+        raise PrinterError("Not supported for this printer.")
+
+    def thumbnail(self, name, storage="local"):
+        raise PrinterError("No thumbnail for this printer.")
+
+    def set_temperature(self, nozzle=None, bed=None):
+        raise PrinterError("Not supported for this printer.")
+
+    def set_light(self, on):
+        raise PrinterError("Not supported for this printer.")
+
+    def set_speed(self, mode):
         raise PrinterError("Not supported for this printer.")
 
 
@@ -264,6 +299,7 @@ class CC2Driver(Driver):
         self._reg_result = None
         self._serial_evt = threading.Event()
         self._disconnected = threading.Event()
+        self._thumbs = {}
 
     # ---------------------------------------------------------- connection
     def start(self):
@@ -352,7 +388,7 @@ class CC2Driver(Driver):
             return f"The printer refused registration ({reg}). Check the access code."
 
         self._set(connected=True, error=None)
-        for method in (1002, 2005):
+        for method in (1001, 1002, 2005):
             threading.Thread(target=self._safe_request, args=(method,), daemon=True).start()
 
         last_full = time.monotonic()
@@ -404,13 +440,23 @@ class CC2Driver(Driver):
             self._update_status()
         elif data.get("method") == 2005:
             self.canvas_cache = result.get("canvas_info")
+        elif data.get("method") == 1001:
+            self._apply_attrs(result)
         waiter = self._pending.get(data.get("id"))
         if waiter:
             waiter[1] = result
             waiter[0].set()
 
+    def _apply_attrs(self, a):
+        sv = a.get("software_version") or {}
+        self._set(model=a.get("machine_model") or self.status.get("model"),
+                  firmware=sv.get("ota_version") or a.get("firmware_version") or self.status.get("firmware"),
+                  serial=a.get("sn") or self.serial or None)
+
     def handle_status_event(self, data):
         result = data.get("result")
+        if data.get("method") == 6008 and isinstance(result, dict):
+            return self._apply_attrs(result)
         if data.get("method") != 6000 or not isinstance(result, dict):
             return
         with self._lock:
@@ -444,7 +490,45 @@ class CC2Driver(Driver):
             bed=_num((c.get("heater_bed") or {}).get("temperature")),
             bed_target=_num((c.get("heater_bed") or {}).get("target")),
             chamber=_num((c.get("ztemperature_sensor") or {}).get("temperature")),
+            elapsed_min=round(ps["print_duration"] / 60) if printing and isinstance(ps.get("print_duration"), (int, float)) else None,
+            speed_mode=(c.get("gcode_move_inf") or {}).get("speed_mode"),
+            light=(bool((c.get("led") or {}).get("status")) if "led" in c else None),
+            part_fan=(round(f / 255 * 100) if isinstance(f := ((c.get("fans") or {}).get("fan") or {}).get("speed"), (int, float)) else None),
+            usb=(bool((c.get("external_device") or {}).get("u_disk")) if "external_device" in c else None),
+            serial=self.serial or None,
+            model=self.status.get("model") or "Centauri Carbon 2",
         )
+
+    def _optimistic(self, update):
+        """Show a setting change at once; the printer's next status confirms it."""
+        with self._lock:
+            deep_merge(self.cache, update)
+        self._update_status()
+
+    # ------------------------------------------------------------ controls
+    def set_temperature(self, nozzle=None, bed=None):
+        self._require_connected()
+        params = {}
+        if nozzle is not None:
+            params["extruder"] = _temp(nozzle, 350)
+        if bed is not None:
+            params["heater_bed"] = _temp(bed, 120)
+        if not params:
+            raise PrinterError("Nothing to set.")
+        self.request(1028, params)
+        self._optimistic({k: {"target": v} for k, v in params.items()})
+
+    def set_light(self, on):
+        self._require_connected()
+        self.request(1029, {"brightness": 255 if on else 0})
+        self._optimistic({"led": {"status": 1 if on else 0}})
+
+    def set_speed(self, mode):
+        self._require_connected()
+        if mode not in SPEED_MODES:
+            raise PrinterError("Unknown speed mode")
+        self.request(1031, {"mode": mode})
+        self._optimistic({"gcode_move_inf": {"speed_mode": mode}})
 
     # ------------------------------------------------------------ requests
     def request(self, method, params=None, timeout=10):
@@ -497,9 +581,11 @@ class CC2Driver(Driver):
         return split_jpegs(chunks())
 
     # --------------------------------------------------------------- files
-    def list_files(self):
+    def list_files(self, storage="local"):
         self._require_connected()
-        result = self.request(1044, {"storage_media": "local", "path": "/"})
+        if storage == "u-disk" and self.snapshot().get("usb") is False:
+            raise PrinterError("No USB drive is plugged into the printer.")
+        result = self.request(1044, {"storage_media": _storage(storage), "path": "/"})
         files = []
         for f in result.get("file_list") or []:
             if not isinstance(f, dict) or f.get("type") in ("folder", "dir", "directory"):
@@ -513,9 +599,9 @@ class CC2Driver(Driver):
             })
         return sorted([f for f in files if f["name"]], key=lambda f: -(f["time"] or 0))
 
-    def file_detail(self, name):
+    def file_detail(self, name, storage="local"):
         self._require_connected()
-        r = self.request(1046, {"storage_media": "local", "filename": name})
+        r = self.request(1046, {"storage_media": _storage(storage), "filename": name})
         return {"name": name, "colors": r.get("color_map") or [],
                 "layers": r.get("layer") or r.get("total_layer") or r.get("TotalLayers"),
                 "print_time": r.get("print_time"), "filament_g": r.get("total_filament_used")}
@@ -557,11 +643,32 @@ class CC2Driver(Driver):
                     raise PrinterError(f"The printer refused the upload (error {code}).")
                 offset += len(chunk)
 
-    def delete_file(self, name):
+    def delete_file(self, name, storage="local"):
         self._require_connected()
         if self.snapshot().get("file") == name:
             raise PrinterError("That file is printing right now.")
-        self.request(1047, {"storage_media": "local", "file_path": [name]})
+        self.request(1047, {"storage_media": _storage(storage), "file_path": [name]})
+        self._thumbs.pop((storage, name), None)
+
+    def thumbnail(self, name, storage="local"):
+        key = (_storage(storage), name)
+        if key not in self._thumbs:
+            self._require_connected()
+            r = self.request(1045, {"storage_media": storage, "file_name": name})
+            data = r.get("thumbnail") or ""
+            if "," in data[:64]:  # tolerate a data: URI
+                data = data.split(",", 1)[1]
+            try:
+                img = base64.b64decode(data, validate=False) if data else b""
+            except ValueError:
+                img = b""
+            if len(self._thumbs) > 200:
+                self._thumbs.clear()
+            self._thumbs[key] = img
+        img = self._thumbs[key]
+        if not img:
+            raise PrinterError("This file has no thumbnail.")
+        return img
 
     # -------------------------------------------------- canvas + start print
     def canvas(self):
@@ -579,7 +686,7 @@ class CC2Driver(Driver):
                           "connected": bool(unit.get("connected")), "trays": trays})
         return {"units": units, "auto_refill": bool(info.get("auto_refill"))}
 
-    def start_print(self, name, slot_map, leveling=True, timelapse=False):
+    def start_print(self, name, slot_map, leveling=True, timelapse=False, storage="local"):
         self._require_connected()
         if self.snapshot()["state"] not in ("idle", "finished", "stopped"):
             raise PrinterError("The printer is busy. Wait until it's idle to start a print.")
@@ -592,7 +699,7 @@ class CC2Driver(Driver):
                 if key not in loaded:
                     raise PrinterError(f"CANVAS slot {key[1] + 1} has no filament loaded.")
                 clean.append({"t": int(m["t"]), "canvas_id": key[0], "tray_id": key[1]})
-        self.request(1020, {"storage_media": "local", "filename": name, "config": {
+        self.request(1020, {"storage_media": _storage(storage), "filename": name, "config": {
             "delay_video": bool(timelapse), "printer_check": bool(leveling),
             "print_layout": "A", "bedlevel_force": False, "slot_map": clean}})
 
@@ -721,7 +828,50 @@ class BambuDriver(Driver):
             nozzle=_num(r.get("nozzle_temper")), nozzle_target=_num(r.get("nozzle_target_temper")),
             bed=_num(r.get("bed_temper")), bed_target=_num(r.get("bed_target_temper")),
             chamber=_num(r.get("chamber_temper")),
+            speed_mode=(int(r["spd_lvl"]) - 1 if str(r.get("spd_lvl", "")).isdigit()
+                        and 1 <= int(r["spd_lvl"]) <= 4 else None),
+            light=next((ln.get("mode") == "on" for ln in r.get("lights_report") or []
+                        if isinstance(ln, dict) and ln.get("node") == "chamber_light"), None),
+            part_fan=(round(int(r["cooling_fan_speed"]) / 15 * 100)
+                      if str(r.get("cooling_fan_speed", "")).isdigit() else None),
+            serial=self.p.get("serial"), model="Bambu Lab",
         )
+
+    def _publish(self, payload):
+        if not self.client:
+            raise PrinterError("The printer isn't connected right now.")
+        self._require_connected()
+        self.client.publish(self._req_topic, json.dumps(payload), qos=1)
+
+    def set_temperature(self, nozzle=None, bed=None):
+        lines = []
+        if nozzle is not None:
+            lines.append(f"M104 S{_temp(nozzle, 300)}")
+        if bed is not None:
+            lines.append(f"M140 S{_temp(bed, 120)}")
+        if not lines:
+            raise PrinterError("Nothing to set.")
+        self._publish({"print": {"sequence_id": "0", "command": "gcode_line", "param": "\n".join(lines) + "\n"}})
+        upd = {}
+        if nozzle is not None:
+            upd["nozzle_target_temper"] = _temp(nozzle, 300)
+        if bed is not None:
+            upd["bed_target_temper"] = _temp(bed, 120)
+        self.handle_report({"print": upd})
+
+    def set_light(self, on):
+        self._publish({"system": {"sequence_id": "0", "command": "ledctrl", "led_node": "chamber_light",
+                                  "led_mode": "on" if on else "off", "led_on_time": 500,
+                                  "led_off_time": 500, "loop_times": 0, "interval_time": 0}})
+        self.handle_report({"print": {"lights_report": [{"node": "chamber_light", "mode": "on" if on else "off"}]}})
+
+    def set_speed(self, mode):
+        if mode not in SPEED_MODES:
+            raise PrinterError("Unknown speed mode")
+        if self.snapshot()["state"] not in ("printing", "paused", "preparing"):
+            raise PrinterError("Bambu printers only change speed during a print.")
+        self._publish({"print": {"sequence_id": "0", "command": "print_speed", "param": str(mode + 1)}})
+        self.handle_report({"print": {"spd_lvl": mode + 1}})
 
     def command(self, action):
         if action not in ACTIONS:
@@ -812,7 +962,9 @@ class BambuDriver(Driver):
                                "Is an SD card / storage present and LAN mode on?") from e
         return ftp
 
-    def list_files(self):
+    def list_files(self, storage="local"):
+        if storage != "local":
+            raise PrinterError("Bambu printers have one storage location.")
         ftp = self._ftp()
         try:
             files = []
@@ -845,7 +997,7 @@ class BambuDriver(Driver):
         finally:
             ftp.close()
 
-    def delete_file(self, name):
+    def delete_file(self, name, storage="local"):
         ftp = self._ftp()
         try:
             ftp.delete(f"/{name}")

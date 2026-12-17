@@ -3,261 +3,302 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Printer Hub</title>
+<title>Printer Dashboard</title>
 <style>
   :root {
-    --bg: #f3f4f6; --panel: #fff; --ink: #1b1e23; --muted: #6b7280; --line: #e2e5ea; --soft: #f7f8fa;
-    --elegoo: #e4572e; --bambu: #16a34a; --accent: #2b59c3; --danger: #c62828; --warn: #b7791f;
-    --ok: #15803d; --radius: 12px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #121417; --panel: #1b1e23; --ink: #e8eaed; --muted: #9aa0a6; --line: #2c3037; --soft: #22262c; }
+    --bg: #0e1014; --panel: #161920; --panel-2: #1c2028; --line: #262b34; --line-2: #313744;
+    --ink: #e7e9ed; --muted: #8b93a1; --faint: #5d6573;
+    --accent: #f97316; --accent-ink: #fff; --accent-soft: rgba(249,115,22,.14);
+    --good: #22c55e; --good-soft: rgba(34,197,94,.14); --warn: #f59e0b; --warn-soft: rgba(245,158,11,.14);
+    --bad: #ef4444; --bad-soft: rgba(239,68,68,.14); --info: #60a5fa; --info-soft: rgba(96,165,250,.14);
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --radius: 12px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14.5px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-           padding: 1rem 2rem; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
-  h1 { font-size: 1.2rem; margin: 0; }
-  main { max-width: 1240px; margin: 0 auto; padding: 1.25rem 2rem 3rem; }
-  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
-           background: var(--panel); color: var(--ink); padding: .42rem .8rem; }
-  button:hover:not(:disabled) { filter: brightness(.95); }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button.danger { color: var(--danger); }
-  button.small { padding: .2rem .5rem; font-size: .8rem; }
-  .tabs { display: flex; gap: .4rem; margin-bottom: 1rem; flex-wrap: wrap; }
-  .tab { border-radius: 999px; padding: .35rem .95rem; }
-  .tab[aria-selected="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
-  .tab .count { opacity: .65; margin-left: .35rem; }
-  section h2 { font-size: .95rem; display: flex; align-items: center; gap: .5rem; margin: 1.4rem 0 .7rem; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-          border-top: 4px solid var(--c); display: flex; flex-direction: column; }
-  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; padding: .9rem 1rem .3rem; }
-  .card h3 { margin: 0; font-size: 1.05rem; }
-  .model { color: var(--muted); font-size: .8rem; }
-  .badge { font-size: .75rem; font-weight: 600; padding: .15rem .55rem; border-radius: 999px; white-space: nowrap;
-           background: var(--soft); color: var(--muted); text-transform: capitalize; }
-  .badge.printing, .badge.preparing { background: #dbe6ff; color: #1e44a3; }
-  .badge.paused, .badge.pausing, .badge.busy { background: #fdf0d5; color: #8a5a00; }
-  .badge.finished { background: #dcf5e3; color: #11602c; }
-  .badge.offline, .badge.error, .badge.failed, .badge.setup, .badge.stopped { background: #fde2e1; color: #9b1c1c; }
-  .live { padding: .3rem 1rem .6rem; }
-  .msg { font-size: .82rem; color: var(--danger); margin: .2rem 0 .4rem; }
-  .detail { font-size: .82rem; color: var(--muted); margin: 0 0 .3rem; }
-  .job { font-size: .85rem; margin-bottom: .35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bar { height: 8px; background: var(--soft); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
-  .bar > div { height: 100%; background: var(--accent); transition: width .5s; }
-  .jobmeta { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); margin: .25rem 0 .5rem; }
-  .temps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
-  .temp { background: var(--soft); border-radius: 8px; padding: .35rem .5rem; }
-  .temp small { display: block; color: var(--muted); font-size: .72rem; }
-  .temp b { font-size: .95rem; font-variant-numeric: tabular-nums; }
-  .temp span { color: var(--muted); font-size: .78rem; }
-  .controls, .tools { display: flex; gap: .4rem; flex-wrap: wrap; padding: 0 1rem .7rem; }
-  .tools { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: auto; }
-  .cam { margin: 0 1rem .7rem; background: #000; border-radius: 8px; overflow: hidden; position: relative; min-height: 60px; }
-  .cam img { width: 100%; display: block; }
-  .cam .cam-msg { color: #ddd; font-size: .82rem; padding: 1rem; position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
-  .info { font-size: .8rem; color: var(--muted); padding: 0 1rem .6rem; display: flex; gap: .8rem; flex-wrap: wrap; align-items: center; }
-  .info code { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--ink); }
-  .empty { color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); padding: 1.2rem; text-align: center; }
-  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--panel); color: var(--ink); max-height: 90vh; }
-  dialog::backdrop { background: rgba(0,0,0,.45); }
-  .dlg-body { padding: 1.3rem; }
-  .dlg-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .9rem; }
-  .dlg-head h2 { margin: 0; font-size: 1.1rem; }
-  #dlg { width: min(460px, 94vw); }
-  #filesDlg, #meshDlg { width: min(960px, 96vw); }
-  #printDlg { width: min(560px, 96vw); }
-  form { display: grid; gap: .85rem; }
-  label { display: grid; gap: .3rem; font-size: .88rem; font-weight: 600; }
-  label small, .hint { font-weight: 400; color: var(--muted); font-size: .8rem; }
-  input, select { font: inherit; padding: .5rem .65rem; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
-  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  .check { display: flex; gap: .5rem; align-items: center; font-weight: 500; }
-  .type-pick { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-  .type-pick label { display: flex; align-items: center; gap: .5rem; font-weight: 500; border: 1px solid var(--line); border-radius: 8px; padding: .5rem .65rem; cursor: pointer; }
-  .type-pick label:has(input:checked) { border-color: var(--accent); outline: 1px solid var(--accent); }
-  .error { color: var(--danger); font-size: .88rem; min-height: 1.2em; margin: 0; }
-  .form-actions { display: flex; justify-content: flex-end; gap: .5rem; }
-  table { width: 100%; border-collapse: collapse; font-size: .86rem; }
-  th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  th { color: var(--muted); font-weight: 600; font-size: .78rem; }
-  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .fname { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,.25); vertical-align: middle; }
-  .swatches { display: flex; gap: 3px; }
-  .uploadbar { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; flex-wrap: wrap; }
-  .progress-inline { flex: 1; min-width: 160px; }
-  .maprow { display: grid; grid-template-columns: 120px 1fr; gap: .6rem; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
-  .tool { display: flex; align-items: center; gap: .45rem; font-weight: 600; font-size: .88rem; }
-  .trays { display: flex; gap: .4rem; flex-wrap: wrap; }
-  .tray { display: flex; align-items: center; gap: .4rem; padding: .3rem .55rem; border-radius: 8px; font-size: .8rem; }
-  .tray[aria-pressed="true"] { border-color: var(--accent); outline: 2px solid var(--accent); }
-  .tray .swatch { width: 18px; height: 18px; }
-  .warn { background: #fdf0d5; color: #6b4600; padding: .5rem .7rem; border-radius: 8px; font-size: .84rem; }
-  .mesh-wrap { display: grid; grid-template-columns: 280px 1fr; gap: 1.2rem; }
-  @media (max-width: 760px) { .mesh-wrap { grid-template-columns: 1fr; } }
-  .panel { background: var(--soft); border-radius: 10px; padding: .8rem; margin-bottom: .8rem; }
-  .panel h3 { margin: 0 0 .4rem; font-size: .9rem; }
-  .saved { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
-  .saved li { display: flex; align-items: center; gap: .4rem; padding: .35rem .2rem; border-bottom: 1px solid var(--line); font-size: .82rem; }
-  .saved li.active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-  .saved .when { flex: 1; cursor: pointer; }
-  .heat { border-collapse: separate; border-spacing: 2px; width: 100%; table-layout: fixed; }
-  .heat td { border: none; text-align: center; font-size: .66rem; padding: .45rem 0; border-radius: 3px; color: #111; font-variant-numeric: tabular-nums; }
-  .heat th { border: none; font-size: .64rem; text-align: center; padding: 0; color: var(--muted); }
-  .heat td.miss { background: var(--line); }
-  .stats { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .85rem; margin: .5rem 0 .8rem; }
-  .stats b { font-variant-numeric: tabular-nums; }
-  .legend { height: 10px; border-radius: 99px; background: linear-gradient(90deg, #2c5fb8, #f5f5f5, #c8341f); margin-top: .4rem; }
-  .legend-labels { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .4; }
+  input, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: .45rem .6rem; }
+  input:focus, select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
   .hidden { display: none !important; }
-  #toast { position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--panel);
-           padding: .55rem 1rem; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 100; max-width: 90vw; }
+
+  /* ---------- top bar */
+  .topbar { display: flex; align-items: center; gap: 1rem; padding: .7rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 20; }
+  .brand { display: flex; align-items: center; gap: .65rem; text-decoration: none; color: inherit; }
+  .logo { width: 30px; height: 30px; border: 1.5px solid var(--accent); border-radius: 8px; display: grid; place-items: center; color: var(--accent); font: 700 10px var(--mono); }
+  .brand b { display: block; font-size: .92rem; }
+  .brand small { display: block; font: 10.5px var(--mono); color: var(--muted); letter-spacing: .08em; }
+  .crumb { display: flex; align-items: baseline; gap: .5rem; color: var(--muted); }
+  .crumb b { color: var(--ink); }
+  .spacer { flex: 1; }
+  a.btn { text-decoration: none; color: inherit; }
+  .btn { border: 1px solid var(--line-2); background: var(--panel); border-radius: 8px; padding: .45rem .85rem; }
+  .btn:hover:not(:disabled) { border-color: var(--faint); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover { color: var(--ink); }
+  .btn.danger { color: #fca5a5; background: var(--bad-soft); border-color: rgba(239,68,68,.25); }
+  .icon-btn { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); padding: 0; }
+  .icon-btn svg { width: 16px; height: 16px; }
+
+  main { max-width: 1420px; margin: 0 auto; padding: 1.6rem 1.5rem 3rem; }
+
+  /* ---------- home */
+  .home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .home-head h1 { margin: 0; font-size: 1.35rem; }
+  .stats { font: 12.5px var(--mono); color: var(--muted); display: flex; gap: 1.1rem; margin-top: .2rem; }
+  .stats b { color: var(--ink); }
+  .check { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .88rem; cursor: pointer; user-select: none; }
+  .check input { accent-color: var(--accent); width: 15px; height: 15px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 1rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; cursor: pointer; transition: border-color .15s; display: flex; flex-direction: column; }
+  .card:hover { border-color: var(--line-2); }
+  .card:focus-visible { outline: 2px solid var(--accent); }
+  .shot { position: relative; aspect-ratio: 16 / 9; background: #0a0b0e; overflow: hidden; }
+  .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .shot .placeholder, .cam-big .placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: .82rem; text-align: center; padding: 1rem; }
+  .shot .placeholder svg, .cam-big .placeholder svg { width: 28px; height: 28px; display: block; margin: 0 auto .4rem; opacity: .6; }
+  .shot .badge { position: absolute; top: 10px; left: 10px; }
+  .shot .menu-btn { position: absolute; top: 9px; right: 9px; background: rgba(10,11,14,.7); border-color: transparent; }
+  .badge { display: inline-flex; align-items: center; gap: .35rem; font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: .22rem .55rem; border-radius: 999px; background: rgba(10,11,14,.78); color: var(--muted); border: 1px solid var(--line-2); }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.idle, .badge.finished { color: var(--good); border-color: rgba(34,197,94,.35); }
+  .badge.printing, .badge.preparing { color: var(--accent); border-color: rgba(249,115,22,.4); }
+  .badge.paused, .badge.pausing, .badge.busy, .badge.stopping { color: var(--warn); border-color: rgba(245,158,11,.4); }
+  .badge.offline, .badge.error, .badge.failed, .badge.setup, .badge.stopped { color: var(--bad); border-color: rgba(239,68,68,.4); }
+  .badge.connecting { color: var(--muted); }
+  .badge.live { color: #fff; background: #dc2626; border-color: #dc2626; }
+  .badge.live::before { display: none; }
+  .card-body { padding: .9rem 1rem 1rem; display: flex; flex-direction: column; gap: .5rem; flex: 1; }
+  .card-title { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+  .card-title b { font-size: 1rem; }
+  .card-title .ip { font: 11.5px var(--mono); color: var(--muted); }
+  .job-line { font-size: .86rem; color: var(--muted); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .job-line.err { color: #fca5a5; white-space: normal; }
+  .bar { height: 5px; background: var(--line); border-radius: 99px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); border-radius: 99px; transition: width .6s; }
+  .job-meta { display: flex; justify-content: space-between; font: 11.5px var(--mono); color: var(--muted); }
+  .temps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; border-top: 1px solid var(--line); padding-top: .65rem; margin-top: auto; }
+  .temps small { display: block; font: 10.5px var(--mono); color: var(--muted); }
+  .temps b { font: 700 14px var(--mono); }
+  .temps span { font: 11px var(--mono); color: var(--faint); }
+  .add-tile { border: 1.5px dashed var(--line-2); border-radius: var(--radius); background: transparent; display: grid; place-items: center; min-height: 300px; color: var(--muted); }
+  .add-tile:hover { border-color: var(--faint); color: var(--ink); }
+  .add-tile .plus { width: 44px; height: 44px; border: 1.5px solid currentColor; border-radius: 10px; display: grid; place-items: center; margin: 0 auto .6rem; font-size: 1.6rem; line-height: 1; }
+  .empty-home { text-align: center; color: var(--muted); padding: 3rem 1rem; }
+
+  /* ---------- detail */
+  .detail { display: grid; grid-template-columns: minmax(0, 1fr) 520px; gap: 1.25rem; align-items: start; }
+  @media (max-width: 1100px) { .detail { grid-template-columns: 1fr; } }
+  .col { display: grid; gap: 1.25rem; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .panel-head { display: flex; align-items: center; gap: .6rem; padding: .85rem 1rem; border-bottom: 1px solid var(--line); }
+  .panel-head h2 { margin: 0; font: 600 12.5px system-ui; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+  .panel-head .sub { font: 11.5px var(--mono); color: var(--muted); }
+  .panel-body { padding: 1rem; }
+  .cam-big { position: relative; aspect-ratio: 16 / 9; background: #0a0b0e; }
+  .cam-big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cam-big:fullscreen img { object-fit: contain; }
+  .cam-big .badge { position: absolute; top: 12px; left: 12px; }
+  .cam-big .cam-tools { position: absolute; right: 12px; bottom: 12px; display: flex; gap: .4rem; }
+  .cam-big .cam-tools .icon-btn { background: rgba(10,11,14,.7); border-color: transparent; }
+  .now { display: grid; grid-template-columns: 92px 1fr; gap: 1rem; padding: 1rem; border-top: 1px solid var(--line); }
+  .thumb { width: 92px; height: 92px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); display: grid; place-items: center; overflow: hidden; color: var(--faint); }
+  .thumb img { width: 100%; height: 100%; object-fit: contain; }
+  .thumb svg { width: 26px; height: 26px; }
+  .now h3 { margin: .1rem 0 .1rem; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .now .sub { color: var(--muted); font-size: .86rem; margin-bottom: .7rem; }
+  .now-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin-top: .75rem; }
+  .now-stats small, .kv small { display: block; font: 10.5px var(--mono); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .now-stats b { font: 600 14px var(--mono); }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; padding: 0 1rem 1rem; }
+  .actions .btn { padding: .6rem; display: flex; align-items: center; justify-content: center; gap: .45rem; }
+  .actions svg { width: 13px; height: 13px; }
+  .state-badge { margin-left: auto; }
+  .temp-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+  .tile { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: .75rem; display: flex; flex-direction: column; gap: .2rem; }
+  .tile small { font: 10.5px var(--mono); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .tile .big { font: 700 22px var(--mono); }
+  .tile .big span { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .tile .tgt { font: 11px var(--mono); color: var(--muted); min-height: 1.2em; }
+  .tile form { display: flex; gap: .35rem; margin-top: .4rem; }
+  .tile input { width: 100%; min-width: 0; padding: .35rem .5rem; }
+  .tile .btn { padding: .35rem .6rem; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: none; }
+  .row .label b { display: block; font-size: .9rem; }
+  .row .label span { font: 11.5px var(--mono); color: var(--muted); }
+  .switch { width: 44px; height: 24px; border-radius: 99px; background: var(--line-2); border: none; position: relative; padding: 0; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]::after { left: 23px; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line-2); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { border: none; background: transparent; border-radius: 7px; padding: .3rem .65rem; color: var(--muted); text-align: center; line-height: 1.15; }
+  .seg button small { display: block; font: 9.5px var(--mono); color: var(--faint); }
+  .seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .seg button[aria-pressed="true"] small { color: var(--accent); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: .45rem 1rem; padding-top: .85rem; border-top: 1px solid var(--line); font-size: .86rem; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; text-align: right; font: 600 12.5px var(--mono); }
+  .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; }
+  .slot { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: .55rem; }
+  .slot .swatch-bar { height: 22px; border-radius: 6px; border: 1px solid rgba(255,255,255,.08); margin-bottom: .45rem; }
+  .slot b { font: 700 12px var(--mono); display: block; }
+  .slot span { font-size: .78rem; color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slot.empty .swatch-bar { background: repeating-linear-gradient(135deg, var(--line) 0 6px, transparent 6px 12px); }
+  .drop { border: 1.5px dashed var(--line-2); border-radius: 10px; padding: 1.4rem 1rem; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop svg { width: 24px; height: 24px; color: var(--accent); }
+  .drop b { display: block; margin-top: .4rem; }
+  .drop span { font-size: .82rem; color: var(--muted); }
+  .upload-prog { margin-top: .7rem; }
+  .upload-prog .job-meta { margin-top: .35rem; }
+  .files { margin-top: .9rem; display: grid; gap: .4rem; max-height: 460px; overflow: auto; }
+  .file { display: grid; grid-template-columns: 40px 1fr auto; gap: .7rem; align-items: center; padding: .45rem .5rem; border-radius: 8px; border: 1px solid transparent; }
+  .file:hover { background: var(--panel-2); border-color: var(--line); }
+  .file .fthumb { width: 40px; height: 40px; border-radius: 6px; background: var(--bg); overflow: hidden; display: grid; place-items: center; color: var(--faint); }
+  .file .fthumb img { width: 100%; height: 100%; object-fit: contain; }
+  .file .fname { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .fmeta { font: 11px var(--mono); color: var(--muted); display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .file .fact { display: flex; gap: .35rem; }
+  .file .btn { padding: .3rem .6rem; font-size: .82rem; }
+  .dots { display: inline-flex; gap: 2px; }
+  .dot-c { width: 9px; height: 9px; border-radius: 3px; border: 1px solid rgba(255,255,255,.15); display: inline-block; }
+  .note { font-size: .82rem; color: var(--muted); padding: .6rem 0 0; }
+  .msg { color: #fca5a5; font-size: .86rem; }
+
+  /* ---------- bed mesh */
+  .mesh-head { flex-wrap: wrap; }
+  .mesh-head select { max-width: 230px; padding: .35rem .5rem; font-size: .84rem; }
+  .mesh-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 1.25rem; }
+  @media (max-width: 760px) { .mesh-wrap { grid-template-columns: 1fr; } }
+  .mesh-axis { display: flex; justify-content: space-between; font: 10.5px var(--mono); color: var(--muted); margin-bottom: .35rem; }
+  .heat { display: grid; gap: 3px; }
+  .heat div { border-radius: 4px; text-align: center; font: 600 10.5px var(--mono); padding: .5rem 0; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+  .heat div.miss { background: var(--line); }
+  .mesh-side { display: grid; gap: .9rem; align-content: start; }
+  .mesh-side small { display: block; font: 10.5px var(--mono); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .mesh-side b { font: 700 15px var(--mono); }
+  .legend { height: 8px; border-radius: 99px; background: linear-gradient(90deg, #3b82f6, #2a2f38, #ef4444); }
+  .legend-l { display: flex; justify-content: space-between; font: 10px var(--mono); color: var(--muted); margin-top: .2rem; }
+  .capture { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: .65rem .8rem; margin-bottom: 1rem; font-size: .86rem; }
+  .capture .grow { flex: 1; color: var(--muted); min-width: 200px; }
+  .capture .btn { padding: .35rem .75rem; font-size: .84rem; }
+
+  /* ---------- dialogs, menu, toast */
+  dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line-2); border-radius: 14px; padding: 0; width: min(460px, 94vw); max-height: 90vh; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .dlg { padding: 1.3rem; display: grid; gap: .9rem; }
+  .dlg h2 { margin: 0; font-size: 1.1rem; }
+  .dlg label { display: grid; gap: .3rem; font-size: .86rem; font-weight: 600; }
+  .dlg label small { font-weight: 400; color: var(--muted); }
+  .type-pick { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .type-pick label { display: flex; align-items: center; gap: .5rem; font-weight: 500; border: 1px solid var(--line-2); border-radius: 8px; padding: .55rem .7rem; cursor: pointer; }
+  .type-pick label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .type-pick input { accent-color: var(--accent); }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+  .error { color: #fca5a5; font-size: .86rem; min-height: 1.2em; margin: 0; }
+  #printDlg { width: min(580px, 96vw); }
+  .maprow { display: grid; grid-template-columns: 130px 1fr; gap: .6rem; align-items: center; padding: .55rem 0; border-top: 1px solid var(--line); }
+  .tool { display: flex; align-items: center; gap: .45rem; font-weight: 600; font-size: .86rem; }
+  .trays { display: flex; gap: .4rem; flex-wrap: wrap; }
+  .tray { display: flex; align-items: center; gap: .4rem; padding: .3rem .55rem; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: .8rem; }
+  .tray[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .warn { background: var(--warn-soft); color: #fcd34d; padding: .55rem .7rem; border-radius: 8px; font-size: .84rem; }
+  .menu { position: fixed; z-index: 50; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; padding: .3rem; min-width: 170px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+  .menu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: .5rem .7rem; border-radius: 7px; }
+  .menu button:hover { background: var(--line); }
+  .menu button.danger { color: #fca5a5; }
+  .menu hr { border: none; border-top: 1px solid var(--line-2); margin: .3rem 0; }
+  .creds { font: 11.5px var(--mono); color: var(--muted); padding: .45rem .7rem; }
+  #toast { position: fixed; bottom: 1.4rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: .55rem 1rem; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 100; max-width: 90vw; font-weight: 500; }
   #toast.show { opacity: 1; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Printer Hub</h1>
-  <button class="primary" id="addBtn">+ Add printer</button>
+<header class="topbar">
+  <a class="brand" href="#/">
+    <span class="logo">3D</span>
+    <span><b>Printer Dashboard</b><small>CENTAURI CARBON 2 · BAMBU · LAN</small></span>
+  </a>
+  <div class="crumb hidden" id="crumb"><span>/</span><b id="crumbName"></b><span class="mono" id="crumbIp"></span></div>
+  <div class="spacer"></div>
+  <a class="btn ghost hidden" id="backLink" href="#/">‹ &nbsp;All printers</a>
+  <button class="icon-btn hidden" id="detailMenuBtn" title="More">⋯</button>
+  <button class="btn primary" id="addBtn">+ &nbsp;Add printer</button>
 </header>
 
-<main>
-  <div class="tabs" role="tablist">
-    <button class="tab" data-filter="all" aria-selected="true">All<span class="count" id="c-all"></span></button>
-    <button class="tab" data-filter="elegoo" aria-selected="false">Elegoo Centauri Carbon 2<span class="count" id="c-elegoo"></span></button>
-    <button class="tab" data-filter="bambu" aria-selected="false">Bambu Lab<span class="count" id="c-bambu"></span></button>
-  </div>
-  <section data-group="elegoo">
-    <h2><span class="dot" style="background:var(--elegoo)"></span>Elegoo Centauri Carbon 2</h2>
-    <div class="grid" id="list-elegoo"></div>
-  </section>
-  <section data-group="bambu">
-    <h2><span class="dot" style="background:var(--bambu)"></span>Bambu Lab</h2>
-    <div class="grid" id="list-bambu"></div>
-  </section>
-</main>
+<main id="view"></main>
 
 <!-- Add / edit printer -->
 <dialog id="dlg">
-  <form id="printerForm" class="dlg-body" novalidate>
-    <div class="dlg-head"><h2 id="formTitle">Add printer</h2></div>
-    <div>
-      <div style="font-size:.88rem;font-weight:600;margin-bottom:.3rem">Printer type</div>
-      <div class="type-pick">
-        <label><input type="radio" name="type" value="elegoo" checked> Elegoo CC2</label>
-        <label><input type="radio" name="type" value="bambu"> Bambu Lab</label>
-      </div>
+  <form id="printerForm" class="dlg" novalidate>
+    <h2 id="formTitle">Add printer</h2>
+    <div class="type-pick">
+      <label><input type="radio" name="type" value="elegoo" checked> Elegoo CC2</label>
+      <label><input type="radio" name="type" value="bambu"> Bambu Lab</label>
     </div>
-    <label>Name <input name="name" maxlength="60" placeholder="e.g. Workshop CC2" required></label>
+    <label>Name <input name="name" maxlength="60" placeholder="e.g. Xavier" required></label>
     <label>IP address <input name="ip" placeholder="192.168.1.50" inputmode="decimal" required></label>
-    <label>Access code <small id="codeHint">On the printer: Settings › LAN Only (same code your slicer uses)</small>
-      <input name="access_code" maxlength="64" autocomplete="off" required></label>
-    <label id="serialLabel">Serial number <small id="serialHint">Optional. Found automatically if left blank.</small>
-      <input name="serial" maxlength="40" autocomplete="off"></label>
+    <label>Access code <small id="codeHint"></small><input name="access_code" maxlength="64" autocomplete="off" required></label>
+    <label>Serial number <small id="serialHint"></small><input name="serial" maxlength="40" autocomplete="off"></label>
     <label id="cameraField" class="hidden">Camera type
-      <select name="camera">
-        <option value="jpeg">P1 / A1 series</option>
-        <option value="rtsp">X1 / H2 series (needs ffmpeg)</option>
-      </select></label>
+      <select name="camera"><option value="jpeg">P1 / A1 series</option><option value="rtsp">X1 / H2 series (needs ffmpeg)</option></select></label>
     <p class="error" id="formError"></p>
-    <div class="form-actions">
-      <button type="button" data-close>Cancel</button>
-      <button type="submit" class="primary" id="saveBtn">Save printer</button>
-    </div>
+    <div class="dlg-actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="saveBtn">Save printer</button></div>
   </form>
-</dialog>
-
-<!-- Files -->
-<dialog id="filesDlg">
-  <div class="dlg-body">
-    <div class="dlg-head"><h2 id="filesTitle">Files</h2><button data-close>Close</button></div>
-    <div class="uploadbar">
-      <input type="file" id="fileInput" accept=".gcode,.3mf" class="hidden">
-      <button class="primary" id="uploadBtn">Upload file…</button>
-      <div class="progress-inline hidden" id="upProg"><div class="bar"><div style="width:0"></div></div>
-        <div class="hint" id="upText"></div></div>
-      <button id="refreshFiles">Refresh</button>
-    </div>
-    <div id="filesBody"></div>
-  </div>
 </dialog>
 
 <!-- Start print with CANVAS mapping -->
 <dialog id="printDlg">
-  <div class="dlg-body">
-    <div class="dlg-head"><h2>Start print</h2></div>
-    <div class="job" id="printFile"></div>
-    <div id="mapBody" style="margin:.6rem 0 1rem"></div>
-    <div style="display:grid;gap:.4rem;margin-bottom:1rem">
-      <label class="check"><input type="checkbox" id="optLevel" checked> Auto bed leveling before printing</label>
-      <label class="check"><input type="checkbox" id="optLapse"> Record a timelapse</label>
+  <div class="dlg">
+    <h2>Start print</h2>
+    <div class="mono muted" id="printFile" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
+    <div id="mapBody"></div>
+    <div style="display:grid;gap:.45rem">
+      <label class="check" style="color:var(--ink)"><input type="checkbox" id="optLevel" checked> Auto bed leveling before printing</label>
+      <label class="check" style="color:var(--ink)"><input type="checkbox" id="optLapse"> Record a timelapse</label>
     </div>
     <p class="error" id="printError"></p>
-    <div class="form-actions">
-      <button data-close>Cancel</button>
-      <button class="primary" id="startBtn">Start print</button>
-    </div>
+    <div class="dlg-actions"><button class="btn" data-close>Cancel</button><button class="btn primary" id="startBtn">Start print</button></div>
   </div>
 </dialog>
 
-<!-- Bed mesh -->
-<dialog id="meshDlg">
-  <div class="dlg-body">
-    <div class="dlg-head"><h2 id="meshTitle">Bed mesh</h2><button data-close>Close</button></div>
-    <div class="mesh-wrap">
-      <div>
-        <div class="panel">
-          <h3>Capture</h3>
-          <div class="hint" id="capMsg"></div>
-          <div class="hint" id="capCount" style="margin:.3rem 0"></div>
-          <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.5rem">
-            <button class="primary small" id="armBtn">Arm capture</button>
-            <button class="small hidden" id="finishBtn">Save now</button>
-            <button class="small danger hidden" id="cancelCapBtn">Cancel</button>
-          </div>
-        </div>
-        <div class="panel">
-          <h3>Saved meshes</h3>
-          <div class="hint" style="margin-bottom:.4rem">Click to view. Tick two to compare.</div>
-          <ul class="saved" id="savedList"></ul>
-        </div>
-      </div>
-      <div>
-        <div id="meshTitle2" style="font-weight:600"></div>
-        <div class="stats" id="meshStats"></div>
-        <div id="meshView" class="empty">Arm a capture, then run Auto Bed Leveling on the printer's touchscreen. The mesh appears here.</div>
-        <div id="legendWrap" class="hidden">
-          <div class="legend"></div>
-          <div class="legend-labels"><span id="lgLo"></span><span id="lgMid"></span><span id="lgHi"></span></div>
-          <div class="hint" style="margin-top:.4rem">Viewed from the front of the printer: back of the bed at the top. Values in mm.
-            Rebuilt from the probe positions the printer reports, so treat it as a close picture rather than a calibration.</div>
-        </div>
-      </div>
-    </div>
-  </div>
-</dialog>
-
+<input type="file" id="fileInput" accept=".gcode,.3mf" class="hidden">
 <div id="toast"></div>
 
 <script>
-const $ = s => document.querySelector(s);
-const MODELS = { elegoo: "Elegoo Centauri Carbon 2", bambu: "Bambu Lab" };
+// ===================================================================== basics
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const color = c => /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c || "") ? (c.startsWith("#") ? c : "#" + c).slice(0, 7) : "#666";
 const ACTIVE = ["printing", "preparing", "paused", "pausing"];
-let printers = [], statuses = {}, filter = "all", editingId = null;
-const camOpen = new Set();
+const MODELS = { elegoo: "Centauri Carbon 2", bambu: "Bambu Lab" };
+const SPEEDS = [["Silent", "50%"], ["Balanced", "100%"], ["Sport", "150%"], ["Ludicrous", "200%"]];
+const ICON = {
+  cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg>',
+  cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+  full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+};
+let printers = [], statuses = {}, route = { name: "home" }, gen = 0;
+let previews = true;
+try { previews = localStorage.getItem("ph.previews") !== "off"; } catch {}
 
-// ---------------------------------------------------------------- helpers
 async function api(method, url, body, timeoutMs = 30000) {
   let res;
   try {
     res = await fetch(url, { method, headers: { "Content-Type": "application/json" },
-                             body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
   } catch (e) {
     if (e.name === "TimeoutError") throw new Error("Printer Hub didn't answer in time. The printer may be offline or busy.");
     throw new Error("Can't reach Printer Hub. Is its window still open?");
@@ -270,165 +311,550 @@ function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3200);
 }
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const color = c => /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c || "") ? (c.startsWith("#") ? c : "#" + c).slice(0, 7) : "#999";
-const fmtTemp = (v, t) => v == null ? "–" : `<b>${Math.round(v)}°</b>${t ? `<span> / ${Math.round(t)}°</span>` : ""}`;
-const fmtMin = m => m == null ? "" : m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m left` : `${Math.round(m)}m left`;
-const fmtSecs = s => s == null ? "" : fmtMin(s / 60).replace(" left", "");
+const fmtDur = m => m == null ? "–" : m >= 60 ? `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, "0")}m` : `${Math.round(m)}m`;
 const fmtSize = b => b == null ? "" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
-const fmtDate = t => t ? new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+const fmtDate = t => t ? new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
+const T = (v, t) => v == null ? "–" : `${Math.round(v)}°${t ? `<span> /${Math.round(t)}</span>` : ""}`;
 const printerById = id => printers.find(p => p.id === id);
+const statusOf = id => statuses[id] || { state: "connecting" };
+const stateLabel = s => s.state === "idle" ? "Ready" : s.detail || (s.state[0].toUpperCase() + s.state.slice(1));
 
-// ---------------------------------------------------------------- cards
-function card(p) {
-  const isCC2 = p.type === "elegoo";
-  return `<article class="card" style="--c:${isCC2 ? "var(--elegoo)" : "var(--bambu)"}" data-id="${p.id}">
-    <div class="card-head">
-      <div><h3>${esc(p.name)}</h3><div class="model">${MODELS[p.type]}</div></div>
-      <span class="badge" data-badge>connecting</span>
-    </div>
-    <div class="live" data-live></div>
-    <div class="controls">
-      <button data-act="pause">Pause</button><button data-act="resume">Resume</button>
-      <button class="danger" data-act="stop">Stop</button>
-    </div>
-    <div class="cam ${camOpen.has(p.id) ? "" : "hidden"}" data-cam></div>
-    <div class="info">IP <code>${esc(p.ip)}</code>
-      <span>Code <code data-code="${esc(p.access_code)}">••••••</code> <button class="small" data-act="reveal">Show</button></span>
-      ${p.serial ? `<span>SN <code>${esc(p.serial)}</code></span>` : ""}</div>
-    <div class="tools">
-      <button data-act="camera">${camOpen.has(p.id) ? "Hide camera" : "Camera"}</button>
-      <button data-act="files">Files</button>
-      ${isCC2 ? `<button data-act="mesh">Bed mesh</button>` : ""}
-      <span style="flex:1"></span>
-      <button data-act="edit">Edit</button><button class="danger" data-act="delete">Delete</button>
-    </div>
-  </article>`;
-}
-
-function renderCards() {
-  for (const type of ["elegoo", "bambu"]) {
-    const list = printers.filter(p => p.type === type).sort((a, b) => a.name.localeCompare(b.name));
-    $(`#list-${type}`).innerHTML = list.length ? list.map(card).join("") :
-      `<div class="empty">No ${MODELS[type]} printers yet. Click <b>+ Add printer</b> to add one.</div>`;
-    $(`#c-${type}`).textContent = list.length;
-    document.querySelector(`section[data-group="${type}"]`).classList.toggle("hidden", filter !== "all" && filter !== type);
-  }
-  $("#c-all").textContent = printers.length;
-  for (const id of camOpen) startCam(id);
-  renderLive();
-}
-
-function renderLive() {
-  document.querySelectorAll(".card").forEach(el => {
-    const s = statuses[el.dataset.id] || { state: "connecting" };
-    const state = s.connected === false && s.state === "connecting" ? "connecting" : s.state;
-    const badge = el.querySelector("[data-badge]");
-    badge.className = "badge " + state; badge.textContent = state;
-    const active = ACTIVE.includes(state);
-    let html = "";
-    if (s.error) html += `<div class="msg">${esc(s.error)}</div>`;
-    if (s.detail) html += `<div class="detail">${esc(s.detail)}</div>`;
-    if (active) {
-      const pct = s.progress ?? 0;
-      html += `<div class="job" title="${esc(s.file)}">${esc(s.file || "Printing")}</div>
-        <div class="bar"><div style="width:${pct}%"></div></div>
-        <div class="jobmeta"><span>${Math.round(pct)}%${s.layer != null ? ` · layer ${s.layer}${s.total_layers ? " / " + s.total_layers : ""}` : ""}</span>
-        <span>${fmtMin(s.remaining_min)}</span></div>`;
-    }
-    if (s.connected) html += `<div class="temps">
-        <div class="temp"><small>Nozzle</small>${fmtTemp(s.nozzle, s.nozzle_target)}</div>
-        <div class="temp"><small>Bed</small>${fmtTemp(s.bed, s.bed_target)}</div>
-        <div class="temp"><small>Chamber</small>${fmtTemp(s.chamber)}</div></div>`;
-    el.querySelector("[data-live]").innerHTML = html;
-    const on = !!s.connected;
-    el.querySelector('[data-act="pause"]').disabled = !on || !["printing", "preparing"].includes(state);
-    el.querySelector('[data-act="resume"]').disabled = !on || state !== "paused";
-    el.querySelector('[data-act="stop"]').disabled = !on || !active;
-  });
-}
-
-async function loadPrinters() {
-  try { printers = await api("GET", "/api/printers"); renderCards(); }
-  catch (e) { toast("Couldn't load printers: " + e.message); }
-}
-async function pollStatus() {
-  try { statuses = await api("GET", "/api/status"); renderLive(); } catch { /* server restarting */ }
-  setTimeout(pollStatus, 2000);
-}
-
-// ---------------------------------------------------------------- camera
-// The page fetches single frames in a loop. Printer Hub keeps one connection to
-// each camera and drops it when nobody is watching, so nothing is ever left open.
-const camLoops = new Set();
-function camBox(id) { return document.querySelector(`.card[data-id="${id}"] [data-cam]`); }
-function startCam(id) {
-  const box = camBox(id);
-  if (!box) return;
-  box.classList.remove("hidden");
-  if (!box.querySelector("img")) box.innerHTML = `<img alt="Camera"><div class="cam-msg">Connecting to camera…</div>`;
-  if (camLoops.has(id)) return;
-  camLoops.add(id);
+// ===================================================================== camera
+// The page asks Printer Hub for single frames. It keeps one connection per camera
+// and closes it when nobody is looking, so open views never pile up.
+function camLoop(id, img, interval, onState) {
+  const my = gen;
+  let after = 0, url = null, stopped = false;
+  const alive = () => !stopped && my === gen && img.isConnected;
   (async () => {
-    let after = 0, url = null;
-    while (camOpen.has(id) && printerById(id)) {
-      const box = camBox(id);
-      if (!box) { await new Promise(r => setTimeout(r, 500)); continue; }
-      let wait = 250;
+    while (alive()) {
+      let wait = interval;
       try {
         const res = await fetch(`/api/printers/${id}/camera.jpg?after=${after}`, { signal: AbortSignal.timeout(15000) });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Camera unavailable.");
         after = parseFloat(res.headers.get("X-Frame-Time")) || 0;
-        const next = URL.createObjectURL(await res.blob());
-        let img = box.querySelector("img");
-        if (!img) { box.innerHTML = `<img alt="Camera">`; img = box.querySelector("img"); }
+        const blob = await res.blob();
+        if (!alive()) break;
+        const next = URL.createObjectURL(blob);
         img.src = next; if (url) URL.revokeObjectURL(url); url = next;
-        box.querySelector(".cam-msg")?.remove();
+        img.classList.remove("hidden"); onState?.(null);
       } catch (e) {
-        const msg = e.name === "TimeoutError" ? "The camera isn't responding." : e.message;
-        let m = box.querySelector(".cam-msg");
-        if (!m) { m = document.createElement("div"); m.className = "cam-msg"; box.append(m); }
-        m.textContent = msg + " Retrying…";
+        if (!alive()) break;
+        onState?.(e.name === "TimeoutError" ? "The camera isn't responding." : e.message);
         wait = 5000;
       }
       await new Promise(r => setTimeout(r, wait));
     }
     if (url) URL.revokeObjectURL(url);
-    camLoops.delete(id);
   })();
-}
-function stopCam(id) {
-  camOpen.delete(id);
-  const box = camBox(id);
-  if (box) { box.innerHTML = ""; box.classList.add("hidden"); }
+  return { stop() { stopped = true; }, restart() { after = 0; } };
 }
 
-// ---------------------------------------------------------------- add / edit
+// ===================================================================== router
+function go() {
+  const m = location.hash.match(/^#\/printer\/([0-9a-f]+)/);
+  route = m && printerById(m[1]) ? { name: "printer", id: m[1] } : { name: "home" };
+  gen++;
+  closeMenu();
+  const home = route.name === "home";
+  $("#crumb").classList.toggle("hidden", home);
+  $("#backLink").classList.toggle("hidden", home);
+  $("#detailMenuBtn").classList.toggle("hidden", home);
+  $("#addBtn").classList.toggle("hidden", !home);
+  if (home) { document.title = "Printer Dashboard"; renderHome(); }
+  else { const p = printerById(route.id); document.title = `${p.name} · Printer Dashboard`;
+         $("#crumbName").textContent = p.name; $("#crumbIp").textContent = p.ip; renderDetail(p); }
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", go);
+
+// ===================================================================== home
+function renderHome() {
+  const view = $("#view");
+  view.innerHTML = `
+    <div class="home-head">
+      <div><h1>Printers</h1><div class="stats" id="homeStats"></div></div>
+      <label class="check"><input type="checkbox" id="prevToggle" ${previews ? "checked" : ""}> Camera previews</label>
+    </div>
+    <div class="grid" id="cards">
+      ${printers.map(p => `
+        <article class="card" tabindex="0" data-id="${p.id}">
+          <div class="shot">
+            <img class="hidden" alt="">
+            <div class="placeholder">${previews ? `<div>${ICON.cam}<span data-cammsg>Connecting to camera…</span></div>` : `<div>${ICON.cam}Camera preview off</div>`}</div>
+            <span class="badge connecting" data-badge>connecting</span>
+            <button class="icon-btn menu-btn" data-menu title="More">⋯</button>
+          </div>
+          <div class="card-body">
+            <div class="card-title"><b>${esc(p.name)}</b><span class="ip">${esc(p.ip)}</span></div>
+            <div data-job></div>
+            <div class="temps" data-temps></div>
+          </div>
+        </article>`).join("")}
+      <button class="add-tile" id="addTile"><div><div class="plus">+</div>Add printer</div></button>
+    </div>
+    ${printers.length ? "" : `<p class="empty-home">Add your first printer to get started.</p>`}`;
+  $("#prevToggle").onchange = e => {
+    previews = e.target.checked;
+    try { localStorage.setItem("ph.previews", previews ? "on" : "off"); } catch {}
+    gen++; renderHome();
+  };
+  $("#addTile").onclick = () => openForm();
+  if (previews) $$("#cards .card").forEach((el, i) => {
+    const img = $(".shot img", el), msg = $("[data-cammsg]", el);
+    // Stagger the first requests so several cameras don't all connect at once.
+    const ph = $(".placeholder", el);
+    setTimeout(() => camLoop(el.dataset.id, img, 1000, err => {
+      ph.classList.toggle("hidden", !err);
+      if (err) { img.classList.add("hidden"); if (msg) msg.textContent = err; }
+    }), i * 250);
+  });
+  updateHome();
+}
+function updateHome() {
+  const all = printers.map(p => statusOf(p.id));
+  $("#homeStats").innerHTML = `<span><b>${printers.length}</b> printer${printers.length === 1 ? "" : "s"}</span>
+    <span><b>${all.filter(s => s.connected).length}</b> online</span>
+    <span><b>${all.filter(s => ACTIVE.includes(s.state)).length}</b> printing</span>`;
+  $$("#cards .card").forEach(el => {
+    const s = statusOf(el.dataset.id), b = $("[data-badge]", el);
+    b.className = "badge " + s.state; b.textContent = s.state;
+    const active = ACTIVE.includes(s.state);
+    $("[data-job]", el).innerHTML = s.error && !s.connected
+      ? `<div class="job-line err">${esc(s.error)}</div>`
+      : active
+      ? `<div class="job-line" title="${esc(s.file)}">${esc(s.file || "Printing")}</div>
+         <div class="bar" style="margin:.45rem 0 .35rem"><div style="width:${s.progress ?? 0}%"></div></div>
+         <div class="job-meta"><span>${Math.round(s.progress ?? 0)}%${s.layer != null ? ` · L${s.layer}${s.total_layers ? "/" + s.total_layers : ""}` : ""}</span>
+         <span>${s.remaining_min != null ? fmtDur(s.remaining_min) + " left" : ""}</span></div>`
+      : `<div class="job-line">${esc(stateLabel(s))}</div>`;
+    $("[data-temps]", el).innerHTML = `<div><small>Nozzle</small><b>${T(s.nozzle, s.nozzle_target)}</b></div>
+      <div><small>Bed</small><b>${T(s.bed, s.bed_target)}</b></div><div><small>Chamber</small><b>${T(s.chamber)}</b></div>`;
+  });
+}
+
+// ===================================================================== detail
+let det = {};
+function renderDetail(p) {
+  const cc2 = p.type === "elegoo";
+  det = { id: p.id, cc2, storage: "local", files: [], mesh: null, meshView: null, cmp: "", thumbFor: null };
+  $("#view").innerHTML = `
+  <div class="detail">
+    <div class="col">
+      <section class="panel">
+        <div class="cam-big" id="camBig">
+          <img class="hidden" alt="Live camera">
+          <div class="placeholder" id="camMsg"><div>${ICON.cam}Connecting to camera…</div></div>
+          <span class="badge live">Live</span>
+          <div class="cam-tools">
+            <button class="icon-btn" id="camRefresh" title="Reconnect camera">${ICON.refresh}</button>
+            <button class="icon-btn" id="camFull" title="Full screen">${ICON.full}</button>
+          </div>
+        </div>
+        <div class="now">
+          <div class="thumb" id="nowThumb">${ICON.cube}</div>
+          <div>
+            <h3 id="nowTitle">No active print</h3>
+            <div class="sub" id="nowSub"></div>
+            <div class="bar"><div id="nowBar" style="width:0"></div></div>
+            <div class="now-stats">
+              <div><small>Progress</small><b id="stProg">–</b></div><div><small>Layer</small><b id="stLayer">–</b></div>
+              <div><small>Elapsed</small><b id="stElapsed">–</b></div><div><small>Remaining</small><b id="stRemain">–</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" data-cmd="pause">${ICON.pause} Pause</button>
+          <button class="btn" data-cmd="resume">${ICON.play} Resume</button>
+          <button class="btn danger" data-cmd="stop">${ICON.stop} Stop</button>
+        </div>
+      </section>
+      ${cc2 ? `
+      <section class="panel" id="meshPanel">
+        <div class="panel-head mesh-head">
+          <h2>Bed mesh</h2><div class="spacer"></div>
+          <select id="meshSel" title="Saved captures"></select>
+          <select id="meshCmp" title="Compare with"></select>
+          <button class="icon-btn" id="meshDel" title="Delete this capture">${ICON.trash}</button>
+        </div>
+        <div class="panel-body">
+          <div class="capture"><span class="grow" id="capMsg">Loading…</span>
+            <button class="btn primary" id="armBtn">Capture new mesh</button>
+            <button class="btn hidden" id="finishBtn">Save now</button>
+            <button class="btn hidden" id="cancelCapBtn">Cancel</button></div>
+          <div id="meshBody"></div>
+        </div>
+      </section>` : ""}
+    </div>
+    <div class="col">
+      <section class="panel">
+        <div class="panel-head"><h2>Temperature &amp; controls</h2><span class="badge state-badge connecting" id="ctlBadge">connecting</span></div>
+        <div class="panel-body">
+          <div class="temp-tiles">
+            <div class="tile"><small>Nozzle</small><div class="big" id="tNoz">–</div><div class="tgt" id="tNozT"></div>
+              <form data-temp="nozzle"><input type="number" min="0" max="350" placeholder="°C" aria-label="Nozzle target"><button class="btn">Set</button></form></div>
+            <div class="tile"><small>Bed</small><div class="big" id="tBed">–</div><div class="tgt" id="tBedT"></div>
+              <form data-temp="bed"><input type="number" min="0" max="120" placeholder="°C" aria-label="Bed target"><button class="btn">Set</button></form></div>
+            <div class="tile"><small>Chamber</small><div class="big" id="tCh">–</div><div class="tgt"></div>
+              <button class="btn" id="heatersOff" style="margin-top:auto">Heaters off</button></div>
+          </div>
+          <div class="row" style="margin-top:.4rem"><div class="label"><b>Overhead light</b><span id="lightTxt">–</span></div>
+            <button class="switch" role="switch" aria-checked="false" id="lightSw" aria-label="Overhead light"></button></div>
+          <div class="row"><div class="label"><b>Print speed</b><span id="speedTxt">–</span></div>
+            <div class="seg" id="speedSeg">${SPEEDS.map(([n, pct], i) => `<button data-speed="${i}" aria-pressed="false">${n}<small>${pct}</small></button>`).join("")}</div></div>
+          <dl class="kv">
+            <dt>Model</dt><dd id="kvModel">–</dd><dt>Serial</dt><dd id="kvSerial">–</dd>
+            <dt>Part fan</dt><dd id="kvFan">–</dd><dt>Firmware</dt><dd id="kvFw">–</dd>
+          </dl>
+          <p class="msg hidden" id="ctlErr" style="margin:.7rem 0 0"></p>
+        </div>
+      </section>
+      ${cc2 ? `
+      <section class="panel">
+        <div class="panel-head"><h2>Canvas</h2><div class="spacer"></div><span class="sub" id="refillTxt"></span>
+          <button class="icon-btn" id="canvasRefresh" title="Refresh">${ICON.refresh}</button></div>
+        <div class="panel-body"><div class="slots" id="slots"><span class="muted">Loading…</span></div></div>
+      </section>` : ""}
+      <section class="panel">
+        <div class="panel-head"><h2>Files</h2><div class="spacer"></div>
+          ${cc2 ? `<div class="seg" id="storageSeg"><button data-storage="local" aria-pressed="true">Printer</button><button data-storage="u-disk" aria-pressed="false">USB</button></div>` : ""}
+          <button class="icon-btn" id="filesRefresh" title="Refresh">${ICON.refresh}</button></div>
+        <div class="panel-body">
+          <div class="drop" id="drop" tabindex="0" role="button">${ICON.upload}<b>Upload G-code to printer</b>
+            <span>Drop a ${cc2 ? ".gcode" : ".3mf or .gcode"} file here or click to browse</span></div>
+          <div class="upload-prog hidden" id="upProg"><div class="bar"><div style="width:0"></div></div><div class="job-meta"><span id="upName"></span><span id="upPct"></span></div></div>
+          <div class="files" id="files"></div>
+        </div>
+      </section>
+    </div>
+  </div>`;
+  // camera
+  const img = $("#camBig > img"), cam = camLoop(p.id, img, 200, err => {
+    $("#camMsg").classList.toggle("hidden", !err);
+    if (err) { img.classList.add("hidden"); $("#camMsg").innerHTML = `<div>${ICON.cam}${esc(err)}</div>`; }
+  });
+  $("#camRefresh").onclick = () => { cam.restart(); toast("Reconnecting camera…"); };
+  $("#camFull").onclick = () => {
+    const el = $("#camBig");
+    if (document.fullscreenElement) document.exitFullscreen(); else el.requestFullscreen?.().catch(() => toast("Full screen isn't available here."));
+  };
+  // controls
+  $$("[data-cmd]").forEach(b => b.onclick = () => sendCommand(p, b.dataset.cmd, b));
+  $$("form[data-temp]").forEach(f => f.onsubmit = e => {
+    e.preventDefault();
+    const v = f.querySelector("input").value;
+    if (v === "") return toast("Enter a temperature first.");
+    control({ kind: "temperature", [f.dataset.temp]: Number(v) }, `${f.dataset.temp === "nozzle" ? "Nozzle" : "Bed"} target set to ${v}°C`)
+      .then(ok => ok && (f.querySelector("input").value = ""));
+  });
+  $("#heatersOff").onclick = () => control({ kind: "temperature", nozzle: 0, bed: 0 }, "Heaters off");
+  $("#lightSw").onclick = e => control({ kind: "light", on: e.currentTarget.getAttribute("aria-checked") !== "true" });
+  $$("[data-speed]").forEach(b => b.onclick = () => control({ kind: "speed", mode: Number(b.dataset.speed) }, `Speed: ${SPEEDS[b.dataset.speed][0]}`));
+  // files
+  setupDrop(p);
+  $("#filesRefresh").onclick = loadFiles;
+  $$("[data-storage]").forEach(b => b.onclick = () => {
+    det.storage = b.dataset.storage;
+    $$("[data-storage]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    $("#drop").classList.toggle("hidden", det.storage !== "local");
+    loadFiles();
+  });
+  loadFiles();
+  if (cc2) { $("#canvasRefresh").onclick = loadCanvas; loadCanvas(); setupMesh(p); }
+  updateDetail();
+}
+
+function updateDetail() {
+  const p = printerById(det.id); if (!p) return;
+  const s = statusOf(p.id), active = ACTIVE.includes(s.state), on = !!s.connected;
+  const b = $("#ctlBadge"); b.className = "badge state-badge " + s.state; b.textContent = s.state;
+  $("#nowTitle").textContent = active ? (s.file || "Printing") : "No active print";
+  $("#nowSub").innerHTML = s.error ? `<span class="msg">${esc(s.error)}</span>`
+    : active ? esc(s.detail || stateLabel(s)) : (det.cc2 ? "Pick a file below to start a print" : esc(stateLabel(s)));
+  $("#nowBar").style.width = (active ? s.progress ?? 0 : 0) + "%";
+  $("#stProg").textContent = active && s.progress != null ? Math.round(s.progress) + "%" : "–";
+  $("#stLayer").textContent = active && s.layer != null ? `${s.layer}${s.total_layers ? " / " + s.total_layers : ""}` : "–";
+  $("#stElapsed").textContent = active ? fmtDur(s.elapsed_min) : "–";
+  $("#stRemain").textContent = active ? fmtDur(s.remaining_min) : "–";
+  // thumbnail of the current print (CC2)
+  const want = active && det.cc2 && s.file ? s.file : null;
+  if (want !== det.thumbFor) {
+    det.thumbFor = want;
+    const box = $("#nowThumb");
+    if (!want) box.innerHTML = ICON.cube;
+    else { const im = new Image(); im.onload = () => { if (det.thumbFor === want) { box.innerHTML = ""; box.append(im); } };
+           im.src = `/api/printers/${p.id}/thumb?name=${encodeURIComponent(want)}`; }
+  }
+  $('[data-cmd="pause"]').disabled = !on || !["printing", "preparing"].includes(s.state);
+  $('[data-cmd="resume"]').disabled = !on || s.state !== "paused";
+  $('[data-cmd="stop"]').disabled = !on || !active;
+  $("#tNoz").innerHTML = s.nozzle == null ? "–" : `${Math.round(s.nozzle)}<span>°C</span>`;
+  $("#tBed").innerHTML = s.bed == null ? "–" : `${Math.round(s.bed)}<span>°C</span>`;
+  $("#tCh").innerHTML = s.chamber == null ? "–" : `${Math.round(s.chamber)}<span>°C</span>`;
+  $("#tNozT").textContent = s.nozzle == null ? "" : s.nozzle_target ? `→ ${Math.round(s.nozzle_target)}°C` : "off";
+  $("#tBedT").textContent = s.bed == null ? "" : s.bed_target ? `→ ${Math.round(s.bed_target)}°C` : "off";
+  $$("form[data-temp] input, form[data-temp] button, #heatersOff, #lightSw, [data-speed]").forEach(el => el.disabled = !on);
+  $("#lightSw").setAttribute("aria-checked", s.light === true);
+  $("#lightTxt").textContent = s.light == null ? "–" : s.light ? "On" : "Off";
+  $$("[data-speed]").forEach(btn => btn.setAttribute("aria-pressed", Number(btn.dataset.speed) === s.speed_mode));
+  $("#speedTxt").textContent = s.speed_mode != null ? SPEEDS[s.speed_mode]?.[0] ?? "–" : "–";
+  $("#kvModel").textContent = s.model || MODELS[p.type];
+  $("#kvSerial").textContent = s.serial || p.serial || "–";
+  $("#kvFan").textContent = s.part_fan != null ? s.part_fan + "%" : "–";
+  $("#kvFw").textContent = s.firmware || "–";
+}
+
+async function control(body, okMsg) {
+  const err = $("#ctlErr");
+  try {
+    const s = await api("POST", `/api/printers/${det.id}/control`, body);
+    statuses[det.id] = s; updateDetail(); err.classList.add("hidden");
+    if (okMsg) toast(okMsg);
+    return true;
+  } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); return false; }
+}
+async function sendCommand(p, cmd, btn) {
+  if (cmd === "stop" && !confirm(`Stop the print on ${p.name}? This can't be undone.`)) return;
+  btn.disabled = true;
+  try { await api("POST", `/api/printers/${p.id}/command`, { action: cmd }); toast(`${cmd[0].toUpperCase() + cmd.slice(1)} sent to ${p.name}`); }
+  catch (e) { toast(e.message); btn.disabled = false; }
+}
+
+// ---------------------------------------------------------------- canvas
+async function loadCanvas() {
+  const box = $("#slots"); if (!box) return;
+  try {
+    const c = await api("GET", `/api/printers/${det.id}/canvas`);
+    det.canvas = c;
+    $("#refillTxt").textContent = `auto refill ${c.auto_refill ? "on" : "off"}`;
+    const units = c.units.filter(u => u.connected);
+    if (!units.length) { box.innerHTML = `<span class="muted">No CANVAS connected.</span>`; return; }
+    const letters = "ABCDEFGH";
+    box.innerHTML = units.flatMap(u => u.trays.map(t => `
+      <div class="slot ${t.loaded ? "" : "empty"}" title="${esc([t.brand, t.name].filter(Boolean).join(" "))}">
+        <div class="swatch-bar" style="${t.loaded ? `background:${color(t.color)}` : ""}"></div>
+        <b>${letters[u.canvas_id] || "?"}${t.tray_id + 1}</b><span>${t.loaded ? esc(t.type || t.name || "Loaded") : "Empty"}</span></div>`)).join("");
+  } catch (e) { box.innerHTML = `<span class="msg">${esc(e.message)}</span>`; }
+}
+
+// ---------------------------------------------------------------- files
+function setupDrop(p) {
+  const drop = $("#drop"), input = $("#fileInput");
+  drop.onclick = () => input.click();
+  drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } };
+  input.onchange = () => { const f = input.files[0]; input.value = ""; if (f) upload(p, f); };
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) upload(p, f); });
+}
+function upload(p, file) {
+  const ok = p.type === "elegoo" ? /\.gcode$/i : /\.(gcode|3mf)$/i;
+  if (!ok.test(file.name)) return toast(p.type === "elegoo" ? "The Centauri Carbon 2 takes .gcode files." : "Only .3mf and .gcode files can be uploaded.");
+  const prog = $("#upProg"), bar = $(".bar > div", prog);
+  prog.classList.remove("hidden"); $("#upName").textContent = file.name; $("#drop").style.pointerEvents = "none";
+  const xhr = new XMLHttpRequest();
+  xhr.open("PUT", `/api/printers/${p.id}/files?name=${encodeURIComponent(file.name)}`);
+  xhr.upload.onprogress = e => { const pct = e.loaded / e.total * 100; bar.style.width = pct + "%";
+    $("#upPct").textContent = pct < 100 ? Math.round(pct) + "%" : "sending to printer…"; };
+  xhr.onloadend = () => {
+    $("#drop").style.pointerEvents = ""; prog.classList.add("hidden"); bar.style.width = "0";
+    let err; try { err = JSON.parse(xhr.responseText).error; } catch {}
+    if (xhr.status === 200) { toast(`Uploaded ${file.name}`); if (det.storage === "local") loadFiles(); }
+    else toast(err || "Upload failed.");
+  };
+  xhr.send(file);
+}
+async function loadFiles() {
+  const box = $("#files"); if (!box) return;
+  const id = det.id, storage = det.storage;
+  box.innerHTML = `<div class="note">Loading files…</div>`;
+  try {
+    const files = await api("GET", `/api/printers/${id}/files?storage=${storage}`, null, 45000);
+    if (det.id !== id || det.storage !== storage) return;
+    det.files = files;
+    if (!files.length) { box.innerHTML = `<div class="note">${storage === "local" ? "No files on the printer yet." : "No files on the USB drive."}</div>`; return; }
+    box.innerHTML = files.map((f, i) => `
+      <div class="file" data-i="${i}">
+        <div class="fthumb">${det.cc2 ? `<img loading="lazy" alt="" src="/api/printers/${id}/thumb?storage=${storage}&name=${encodeURIComponent(f.name)}" onerror="this.remove()">` : ""}</div>
+        <div style="min-width:0"><div class="fname" title="${esc(f.name)}">${esc(f.name)}</div>
+          <div class="fmeta">${(f.colors || []).length ? `<span class="dots">${f.colors.map(c => `<i class="dot-c" style="background:${color(c.color)}"></i>`).join("")}</span>` : ""}
+            <span>${[fmtSize(f.size), f.print_time ? fmtDur(f.print_time / 60) : "", fmtDate(f.time)].filter(Boolean).join(" · ")}</span></div></div>
+        <div class="fact">${det.cc2 ? `<button class="btn primary" data-fact="print">Print</button>` : ""}
+          <button class="btn" data-fact="delete" title="Delete">${ICON.trash}</button></div>
+      </div>`).join("") + (det.cc2 ? "" : `<div class="note">Shows .3mf and .gcode files in the top folder of the printer's storage.</div>`);
+  } catch (e) { if (det.id === id) box.innerHTML = `<div class="note msg">Couldn't load the files: ${esc(e.message)}</div>`; }
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-fact]"); if (!b) return;
+  const f = det.files[b.closest(".file").dataset.i], p = printerById(det.id);
+  if (b.dataset.fact === "delete") {
+    if (!confirm(`Delete "${f.name}" from ${p.name}?`)) return;
+    b.disabled = true;
+    try { await api("DELETE", `/api/printers/${p.id}/files/${encodeURIComponent(f.name)}?storage=${det.storage}`); toast("File deleted"); loadFiles(); }
+    catch (ex) { toast(ex.message); b.disabled = false; }
+  } else openPrint(p, f, det.storage);
+});
+
+// ---------------------------------------------------------------- start print + CANVAS mapping
+let printCtx = null;
+function bestTray(tool, trays, used) {
+  const rgb = h => { const c = color(h).slice(1); return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); };
+  const dist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+  const same = t => (t.type || "").toUpperCase() === (tool.name || "").toUpperCase();
+  return trays.map(t => ({ t, s: dist(t.color, tool.color) + (same(t) ? 0 : 400) + (used.has(t.key) ? 60 : 0) }))
+    .sort((a, b) => a.s - b.s)[0]?.t;
+}
+async function openPrint(p, file, storage) {
+  printCtx = { p, file, storage, map: {} };
+  $("#printFile").textContent = file.name; $("#printError").textContent = "";
+  $("#mapBody").innerHTML = `<div class="muted">Reading the file and CANVAS…</div>`;
+  $("#startBtn").disabled = true; $("#printDlg").showModal();
+  try {
+    let tools = file.colors || [];
+    if (!tools.length) try { tools = (await api("GET", `/api/printers/${p.id}/files/${encodeURIComponent(file.name)}?storage=${storage}`)).colors || []; } catch {}
+    const canvas = await api("GET", `/api/printers/${p.id}/canvas`).catch(() => ({ units: [] }));
+    const trays = canvas.units.filter(u => u.connected).flatMap(u => u.trays).filter(t => t.loaded).map(t => ({ ...t, key: `${t.canvas_id}:${t.tray_id}` }));
+    Object.assign(printCtx, { tools, trays });
+    if (!trays.length) $("#mapBody").innerHTML = `<div class="warn">No CANVAS with loaded filament found. The print will use the filament in the toolhead.</div>`;
+    else if (!tools.length) $("#mapBody").innerHTML = `<div class="warn">This file doesn't list its filaments, so the printer will choose the slot.</div>`;
+    else { const used = new Set();
+      tools.sort((a, b) => a.t - b.t).forEach(tool => { const t = bestTray(tool, trays, used); if (t) { printCtx.map[tool.t] = t.key; used.add(t.key); } });
+      renderMap(); }
+    $("#startBtn").disabled = false;
+  } catch (e) { $("#mapBody").innerHTML = `<div class="msg">${esc(e.message)}</div>`; }
+}
+function renderMap() {
+  const { tools, trays, map } = printCtx, letters = "ABCDEFGH";
+  $("#mapBody").innerHTML = `<div class="muted" style="font-size:.84rem;margin-bottom:.3rem">Choose the CANVAS slot for each filament. Suggested matches are pre-selected.</div>` +
+    tools.map(tool => `<div class="maprow"><div class="tool"><i class="dot-c" style="width:14px;height:14px;background:${color(tool.color)}"></i>T${tool.t + 1} ${esc(tool.name)}</div>
+      <div class="trays">${trays.map(t => `<button class="tray" data-tool="${tool.t}" data-key="${t.key}" aria-pressed="${map[tool.t] === t.key}">
+        <i class="dot-c" style="width:14px;height:14px;background:${color(t.color)}"></i>${letters[t.canvas_id] || ""}${t.tray_id + 1} <span class="muted">${esc(t.type)}</span></button>`).join("")}</div></div>`).join("") +
+    (tools.some(tool => trays.find(t => t.key === map[tool.t] && (t.type || "").toUpperCase() !== (tool.name || "").toUpperCase()))
+      ? `<div class="warn" style="margin-top:.6rem">A chosen slot holds a different material than the file expects. Double-check before printing.</div>` : "");
+}
+$("#mapBody").addEventListener("click", e => { const b = e.target.closest(".tray"); if (b) { printCtx.map[b.dataset.tool] = b.dataset.key; renderMap(); } });
+$("#startBtn").onclick = async () => {
+  const { p, file, storage, tools = [], trays = [], map } = printCtx;
+  const slot_map = trays.length && tools.length ? tools.map(tool => { const [canvas_id, tray_id] = map[tool.t].split(":").map(Number); return { t: tool.t, canvas_id, tray_id }; }) : [];
+  $("#startBtn").disabled = true;
+  try { await api("POST", `/api/printers/${p.id}/print`, { file: file.name, storage, slot_map, leveling: $("#optLevel").checked, timelapse: $("#optLapse").checked });
+        $("#printDlg").close(); toast(`Starting ${file.name}`); }
+  catch (ex) { $("#printError").textContent = ex.message; $("#startBtn").disabled = false; }
+};
+
+// ---------------------------------------------------------------- bed mesh
+function setupMesh(p) {
+  $("#armBtn").onclick = () => meshAction("arm");
+  $("#finishBtn").onclick = () => meshAction("finish");
+  $("#cancelCapBtn").onclick = () => meshAction("cancel");
+  $("#meshSel").onchange = () => { det.meshView = $("#meshSel").value; det.cmp = ""; showSaved(); };
+  $("#meshCmp").onchange = () => { det.cmp = $("#meshCmp").value; showSaved(); };
+  $("#meshDel").onclick = async () => {
+    if (!det.meshView || !confirm("Delete this saved bed mesh?")) return;
+    try { await api("DELETE", `/api/printers/${p.id}/mesh/${encodeURIComponent(det.meshView)}`); det.meshView = null; det.cmp = ""; refreshMesh(true); }
+    catch (e) { toast(e.message); }
+  };
+  refreshMesh(true);
+}
+async function refreshMesh(force) {
+  const my = gen, id = det.id;
+  clearTimeout(det.meshTimer);
+  try {
+    const d = await api("GET", `/api/printers/${id}/mesh`);
+    if (my !== gen) return;
+    const c = d.capture, listening = c.state === "listening";
+    $("#capMsg").textContent = listening ? `${c.message} ${c.points ?? 0} of ${c.expected} points.` : c.state === "idle" && d.saved.length ? "Run a new capture any time after Auto Bed Leveling changes." : c.message;
+    $("#armBtn").classList.toggle("hidden", listening);
+    $("#finishBtn").classList.toggle("hidden", !listening || !c.points);
+    $("#cancelCapBtn").classList.toggle("hidden", !listening);
+    const names = d.saved.map(s => s.file).join("|");
+    if (force || names !== det.savedNames) {
+      det.savedNames = names; det.saved = d.saved;
+      if (!det.meshView || !d.saved.find(s => s.file === det.meshView)) det.meshView = d.saved[0]?.file || null;
+      const label = (s, i) => new Date(s.captured_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) + (i === 0 ? " (latest)" : "");
+      $("#meshSel").innerHTML = d.saved.length ? d.saved.map((s, i) => `<option value="${esc(s.file)}">${esc(label(s, i))}</option>`).join("") : `<option value="">No saved meshes</option>`;
+      $("#meshSel").value = det.meshView || "";
+      $("#meshCmp").innerHTML = `<option value="">Compare…</option>` + d.saved.map((s, i) => `<option value="${esc(s.file)}">vs ${esc(label(s, i))}</option>`).join("");
+      $("#meshCmp").value = det.cmp; $("#meshSel").disabled = $("#meshCmp").disabled = $("#meshDel").disabled = !d.saved.length;
+      if (!listening) showSaved();
+    }
+    if (listening && c.live) drawMesh({ x_mm: c.live.xs, y_mm: c.live.ys, z_mm: c.live.z }, { live: true });
+    if (c.state === "complete" && c.saved_file && det.lastSaved !== c.saved_file) { det.lastSaved = c.saved_file; det.meshView = c.saved_file; refreshMesh(true); return; }
+    det.meshTimer = setTimeout(refreshMesh, listening ? 1500 : 6000);
+  } catch (e) { if (my === gen) { $("#capMsg").textContent = e.message; det.meshTimer = setTimeout(refreshMesh, 8000); } }
+}
+async function meshAction(a) {
+  try { await api("POST", `/api/printers/${det.id}/mesh/${a}`); refreshMesh(true); } catch (e) { toast(e.message); }
+}
+async function showSaved() {
+  const id = det.id, body = $("#meshBody");
+  if (!det.meshView) { body.innerHTML = `<div class="note">No bed mesh yet. Click <b>Capture new mesh</b>, then start Auto Bed Leveling on the printer's touchscreen.</div>`; return; }
+  try {
+    const get = f => api("GET", `/api/printers/${id}/mesh/${encodeURIComponent(f)}`);
+    const m = await get(det.meshView);
+    if (!det.cmp || det.cmp === det.meshView) return drawMesh(m, {});
+    const o = await get(det.cmp);
+    const [older, newer] = o.captured_at < m.captured_at ? [o, m] : [m, o];
+    if (JSON.stringify([older.x_mm, older.y_mm]) !== JSON.stringify([newer.x_mm, newer.y_mm]))
+      { toast("Those two meshes use different probe grids."); det.cmp = ""; $("#meshCmp").value = ""; return drawMesh(m, {}); }
+    drawMesh({ ...newer, z_mm: newer.z_mm.map((r, j) => r.map((v, i) => v == null || older.z_mm[j][i] == null ? null : v - older.z_mm[j][i])) },
+      { diff: true, title: `Change ${new Date(older.captured_at).toLocaleDateString()} → ${new Date(newer.captured_at).toLocaleDateString()}` });
+  } catch (e) { body.innerHTML = `<div class="note msg">${esc(e.message)}</div>`; }
+}
+function heat(t) { // -1 … 1 → blue … neutral … red, tuned for a dark page
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  const [lo, mid, hi] = [[59, 130, 246], [42, 47, 56], [239, 68, 68]];
+  const c = t < 0 ? mix(mid, lo, Math.min(1, -t)) : mix(mid, hi, Math.min(1, t));
+  return `rgb(${c})`;
+}
+function drawMesh(m, opt) {
+  const vals = m.z_mm.flat().filter(v => v != null);
+  if (!vals.length) return;
+  const min = Math.min(...vals), max = Math.max(...vals), mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const center = opt.diff ? 0 : mean, span = Math.max(Math.abs(max - center), Math.abs(min - center), 0.02);
+  const range = max - min, cols = m.x_mm.length;
+  const rating = opt.diff ? null : range <= 0.1 ? ["Excellent", "var(--good)"] : range <= 0.2 ? ["Good", "var(--good)"] : range <= 0.3 ? ["Fair", "var(--warn)"] : ["Poor", "var(--bad)"];
+  const fmt = v => (v > 0 ? "+" : "") + v.toFixed(2);
+  const rows = m.y_mm.map((y, j) => m.z_mm[j]).reverse();
+  $("#meshBody").innerHTML = `<div class="mesh-wrap"><div>
+      <div class="mesh-axis"><span>Back · Y ${Math.round(Math.max(...m.y_mm))}</span><span>${opt.title ? esc(opt.title) : opt.live ? "Live capture" : ""}</span><span>${cols} × ${m.y_mm.length}</span></div>
+      <div class="heat" style="grid-template-columns:repeat(${cols},1fr)">${rows.map(r => r.map(v => v == null ? `<div class="miss">·</div>`
+        : `<div style="background:${heat((v - center) / span)}" title="${v.toFixed(4)} mm">${fmt(opt.diff ? v : v - mean)}</div>`).join("")).join("")}</div>
+      <div class="mesh-axis" style="margin-top:.35rem"><span>Front · Y ${Math.round(Math.min(...m.y_mm))}</span><span>X ${Math.round(Math.min(...m.x_mm))} → ${Math.round(Math.max(...m.x_mm))}</span></div>
+    </div>
+    <div class="mesh-side">
+      ${rating ? `<div><small>Flatness</small><b style="color:${rating[1]}">${rating[0]}</b></div>` : ""}
+      <div><small>${opt.diff ? "Largest change" : "Range"}</small><b>${(opt.diff ? Math.max(Math.abs(min), Math.abs(max)) : range).toFixed(3)} mm</b></div>
+      ${opt.diff ? "" : `<div><small>Min / Max</small><b>${min.toFixed(3)} / ${max.toFixed(3)}</b></div>`}
+      <div><small>Points</small><b>${vals.length}</b></div>
+      <div><div class="legend"></div><div class="legend-l"><span>${opt.diff ? "lower" : "low"}</span><span>${opt.diff ? "higher" : "high"}</span></div></div>
+      <div class="note" style="padding:0">${opt.diff ? "Change in height between the two captures, mm." : "Height above or below the average, mm. Rebuilt from the probe positions the printer reports."}</div>
+    </div></div>`;
+}
+
+// ===================================================================== add / edit / remove
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+let editingId = null;
 function openForm(p = null) {
   editingId = p?.id ?? null;
   const f = $("#printerForm"); f.reset();
   $("#formTitle").textContent = p ? "Edit printer" : "Add printer";
   $("#saveBtn").textContent = p ? "Save changes" : "Save printer";
   $("#formError").textContent = "";
-  if (p) {
-    f.type.value = p.type; f.name.value = p.name; f.ip.value = p.ip; f.access_code.value = p.access_code;
-    f.serial.value = p.serial || ""; f.camera.value = p.camera || "jpeg";
-  } else if (filter !== "all") f.type.value = filter;
+  if (p) { f.type.value = p.type; f.name.value = p.name; f.ip.value = p.ip; f.access_code.value = p.access_code; f.serial.value = p.serial || ""; f.camera.value = p.camera || "jpeg"; }
   syncType(); $("#dlg").showModal(); f.name.focus();
 }
 function syncType() {
   const bambu = $("#printerForm").type.value === "bambu";
   $("#cameraField").classList.toggle("hidden", !bambu);
-  $("#serialHint").textContent = bambu ? "Required. Printer screen: Settings › Device." : "Optional. Found automatically if left blank.";
-  $("#codeHint").textContent = bambu ? "Printer screen: Settings › WLAN / LAN Only" : "On the printer: Settings › LAN Only (same code your slicer uses)";
+  $("#serialHint").textContent = bambu ? "Required. Printer screen: Settings › Device" : "Optional. Found automatically if left blank";
+  $("#codeHint").textContent = bambu ? "Printer screen: Settings › WLAN / LAN Only" : "Printer screen: Settings › LAN Only";
 }
-document.querySelectorAll('input[name="type"]').forEach(r => r.addEventListener("change", syncType));
+$$('input[name="type"]').forEach(r => r.addEventListener("change", syncType));
 $("#printerForm").addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, err = $("#formError");
-  const data = { type: f.type.value, name: f.name.value.trim(), ip: f.ip.value.trim(),
-                 access_code: f.access_code.value.trim(), serial: f.serial.value.trim(), camera: f.camera.value };
+  const data = { type: f.type.value, name: f.name.value.trim(), ip: f.ip.value.trim(), access_code: f.access_code.value.trim(), serial: f.serial.value.trim(), camera: f.camera.value };
   if (!data.name) return err.textContent = "Please enter a name.";
   if (!IPV4.test(data.ip)) return err.textContent = "Please enter a valid IP address, like 192.168.1.50.";
   if (!data.access_code) return err.textContent = "Please enter the access code.";
@@ -436,276 +862,63 @@ $("#printerForm").addEventListener("submit", async e => {
   const save = $("#saveBtn"), label = save.textContent;
   save.disabled = true; save.textContent = "Saving…"; err.textContent = "";
   try {
-    if (editingId) await api("PUT", `/api/printers/${editingId}`, data);
-    else await api("POST", "/api/printers", data);
-    $("#dlg").close(); toast(editingId ? "Printer updated" : "Printer added"); loadPrinters();
+    if (editingId) await api("PUT", `/api/printers/${editingId}`, data); else await api("POST", "/api/printers", data);
+    $("#dlg").close(); toast(editingId ? "Printer updated" : "Printer added"); await loadPrinters(); go();
   } catch (ex) { err.textContent = ex.message; }
   finally { save.disabled = false; save.textContent = label; }
 });
+async function removePrinter(p) {
+  if (!confirm(`Remove "${p.name}" from the dashboard? Nothing on the printer changes.`)) return;
+  try { await api("DELETE", `/api/printers/${p.id}`); toast("Printer removed"); await loadPrinters();
+        if (location.hash !== "#/") location.hash = "#/"; else go(); } catch (e) { toast(e.message); }
+}
 
-// ---------------------------------------------------------------- files
-let filesPrinter = null;
-async function openFiles(p) {
-  filesPrinter = p;
-  $("#filesTitle").textContent = `Files on ${p.name}`;
-  $("#filesDlg").showModal();
-  loadFiles();
-}
-async function loadFiles() {
-  const p = filesPrinter, body = $("#filesBody");
-  body.innerHTML = `<div class="hint">Loading files…</div>`;
-  try {
-    const files = await api("GET", `/api/printers/${p.id}/files`, null, 45000);
-    if (!files.length) { body.innerHTML = `<div class="empty">No files yet. Upload one above.</div>`; return; }
-    const cc2 = p.type === "elegoo";
-    body.innerHTML = `<table><thead><tr><th>Name</th>${cc2 ? "<th>Colors</th><th>Est. time</th><th>Added</th>" : ""}<th>Size</th><th></th></tr></thead><tbody>
-      ${files.map(f => `<tr data-name="${esc(f.name)}">
-        <td class="fname" title="${esc(f.name)}">${esc(f.name)}</td>
-        ${cc2 ? `<td><div class="swatches">${(f.colors || []).map(c => `<span class="swatch" title="T${c.t}: ${esc(c.name)}" style="background:${color(c.color)}"></span>`).join("")}</div></td>
-        <td class="num">${fmtSecs(f.print_time)}</td><td class="num">${fmtDate(f.time)}</td>` : ""}
-        <td class="num">${fmtSize(f.size)}</td>
-        <td style="text-align:right;white-space:nowrap">
-          ${cc2 ? `<button class="small primary" data-file-act="print">Print…</button>` : ""}
-          <button class="small danger" data-file-act="delete">Delete</button></td></tr>`).join("")}
-      </tbody></table>
-      ${cc2 ? "" : `<p class="hint">Shows .3mf and .gcode files in the root of the printer's storage. Start Bambu prints from your slicer or the printer.</p>`}`;
-    body._files = files;
-  } catch (e) { body.innerHTML = `<div class="msg">Couldn't load the files: ${esc(e.message)}</div>`; }
-}
-$("#refreshFiles").onclick = loadFiles;
-$("#uploadBtn").onclick = () => $("#fileInput").click();
-$("#fileInput").onchange = () => {
-  const file = $("#fileInput").files[0]; $("#fileInput").value = "";
-  if (!file) return;
-  if (!/\.(gcode|3mf)$/i.test(file.name)) return toast("Only .gcode and .3mf files can be uploaded.");
-  const p = filesPrinter, prog = $("#upProg"), bar = prog.querySelector(".bar > div");
-  prog.classList.remove("hidden"); $("#uploadBtn").disabled = true;
-  const xhr = new XMLHttpRequest();
-  xhr.open("PUT", `/api/printers/${p.id}/files?name=${encodeURIComponent(file.name)}`);
-  xhr.upload.onprogress = e => { const pct = e.loaded / e.total * 100; bar.style.width = pct + "%";
-    $("#upText").textContent = pct < 100 ? `Uploading ${file.name}… ${Math.round(pct)}%` : `Sending ${file.name} to the printer…`; };
-  xhr.onloadend = () => {
-    $("#uploadBtn").disabled = false; prog.classList.add("hidden"); bar.style.width = "0";
-    let err; try { err = JSON.parse(xhr.responseText).error; } catch {}
-    if (xhr.status === 200) { toast(`Uploaded ${file.name}`); loadFiles(); }
-    else toast(err || "Upload failed.");
+// ---------------------------------------------------------------- "⋯" menu
+let menuEl = null;
+function closeMenu() { menuEl?.remove(); menuEl = null; }
+function openMenu(p, anchor, onCard) {
+  closeMenu();
+  menuEl = document.createElement("div"); menuEl.className = "menu";
+  menuEl.innerHTML = `${onCard ? `<button data-m="open">Open</button>` : ""}<button data-m="edit">Edit printer</button>
+    <button data-m="code">Show access code</button><hr><button data-m="remove" class="danger">Remove printer</button>`;
+  document.body.append(menuEl);
+  const r = anchor.getBoundingClientRect();
+  menuEl.style.top = r.bottom + 6 + "px"; menuEl.style.left = Math.max(8, r.right - menuEl.offsetWidth) + "px";
+  menuEl.onclick = e => {
+    const m = e.target.closest("[data-m]")?.dataset.m; if (!m) return;
+    if (m === "code") { e.target.replaceWith(Object.assign(document.createElement("div"), { className: "creds", textContent: `Access code: ${p.access_code}` })); return; }
+    closeMenu();
+    if (m === "open") location.hash = `#/printer/${p.id}`;
+    if (m === "edit") openForm(p);
+    if (m === "remove") removePrinter(p);
   };
-  xhr.send(file);
-};
-$("#filesBody").addEventListener("click", async e => {
-  const btn = e.target.closest("[data-file-act]"); if (!btn) return;
-  const name = btn.closest("tr").dataset.name, p = filesPrinter;
-  if (btn.dataset.fileAct === "delete") {
-    if (!confirm(`Delete "${name}" from ${p.name}?`)) return;
-    btn.disabled = true;
-    try { await api("DELETE", `/api/printers/${p.id}/files/${encodeURIComponent(name)}`); toast("File deleted"); loadFiles(); }
-    catch (ex) { toast(ex.message); btn.disabled = false; }
-  } else {
-    openPrint(p, $("#filesBody")._files.find(f => f.name === name));
-  }
+}
+document.addEventListener("click", e => {
+  if (menuEl && !menuEl.contains(e.target) && !e.target.closest("[data-menu], #detailMenuBtn")) closeMenu();
+  if (e.target.closest("[data-close]")) return e.target.closest("dialog").close();
+  const mb = e.target.closest("[data-menu]");
+  if (mb) { e.stopPropagation(); const p = printerById(mb.closest(".card").dataset.id); return menuEl ? closeMenu() : openMenu(p, mb, true); }
+  const card = e.target.closest(".card");
+  if (card && route.name === "home") location.hash = `#/printer/${card.dataset.id}`;
 });
-
-// ---------------------------------------------------------------- start print + CANVAS mapping
-let printCtx = null;
-function bestTray(tool, trays, used) {
-  const hex = h => { const c = color(h).slice(1); return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); };
-  const dist = (a, b) => { const x = hex(a), y = hex(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
-  const sameType = t => (t.type || "").toUpperCase() === (tool.name || "").toUpperCase();
-  const scored = trays.map(t => ({ t, s: dist(t.color, tool.color) + (sameType(t) ? 0 : 400) + (used.has(t.key) ? 60 : 0) }));
-  scored.sort((a, b) => a.s - b.s);
-  return scored[0]?.t;
-}
-async function openPrint(p, file) {
-  printCtx = { p, file, map: {} };
-  $("#printFile").textContent = file.name;
-  $("#printError").textContent = "";
-  $("#mapBody").innerHTML = `<div class="hint">Reading the file and CANVAS…</div>`;
-  $("#startBtn").disabled = true;
-  $("#printDlg").showModal();
-  try {
-    let tools = file.colors || [];
-    if (!tools.length) {
-      try { tools = (await api("GET", `/api/printers/${p.id}/files/${encodeURIComponent(file.name)}`)).colors || []; } catch {}
-    }
-    const canvas = await api("GET", `/api/printers/${p.id}/canvas`).catch(() => ({ units: [] }));
-    const trays = canvas.units.filter(u => u.connected).flatMap(u => u.trays)
-      .filter(t => t.loaded).map(t => ({ ...t, key: `${t.canvas_id}:${t.tray_id}` }));
-    printCtx.tools = tools; printCtx.trays = trays;
-    if (!trays.length) {
-      $("#mapBody").innerHTML = `<div class="warn">No CANVAS with loaded filament found. The print will use the filament in the toolhead.</div>`;
-    } else if (!tools.length) {
-      $("#mapBody").innerHTML = `<div class="warn">This file doesn't list its filaments, so the printer will choose the slot.</div>`;
-    } else {
-      const used = new Set();
-      tools.sort((a, b) => a.t - b.t).forEach(tool => { const t = bestTray(tool, trays, used); if (t) { printCtx.map[tool.t] = t.key; used.add(t.key); } });
-      renderMap();
-    }
-    $("#startBtn").disabled = false;
-  } catch (e) { $("#mapBody").innerHTML = `<div class="msg">${esc(e.message)}</div>`; }
-}
-function renderMap() {
-  const { tools, trays, map } = printCtx;
-  const multi = new Set(trays.map(t => t.canvas_id)).size > 1;
-  $("#mapBody").innerHTML = `<div class="hint" style="margin-bottom:.3rem">Choose the CANVAS slot for each filament in the file. Suggested matches are pre-selected.</div>` +
-    tools.map(tool => `<div class="maprow"><div class="tool"><span class="swatch" style="background:${color(tool.color)}"></span>T${tool.t + 1} ${esc(tool.name)}</div>
-      <div class="trays">${trays.map(t => `<button class="tray" data-tool="${tool.t}" data-key="${t.key}" aria-pressed="${map[tool.t] === t.key}"
-        title="${esc([t.brand, t.name].filter(Boolean).join(" "))}"><span class="swatch" style="background:${color(t.color)}"></span>
-        ${multi ? `C${t.canvas_id + 1}·` : ""}Slot ${t.tray_id + 1} <span class="hint">${esc(t.type)}</span></button>`).join("")}</div></div>`).join("") +
-    (tools.some(tool => trays.find(t => t.key === printCtx.map[tool.t] && (t.type || "").toUpperCase() !== (tool.name || "").toUpperCase()))
-      ? `<div class="warn" style="margin-top:.6rem">At least one slot holds a different material type than the file expects. Double-check before printing.</div>` : "");
-}
-$("#mapBody").addEventListener("click", e => {
-  const b = e.target.closest(".tray"); if (!b) return;
-  printCtx.map[b.dataset.tool] = b.dataset.key; renderMap();
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeMenu();
+  const card = e.target.closest?.(".card");
+  if (card && e.key === "Enter") location.hash = `#/printer/${card.dataset.id}`;
 });
-$("#startBtn").onclick = async () => {
-  const { p, file, tools = [], trays = [], map } = printCtx;
-  const slot_map = trays.length && tools.length ? tools.map(tool => {
-    const [canvas_id, tray_id] = map[tool.t].split(":").map(Number); return { t: tool.t, canvas_id, tray_id }; }) : [];
-  $("#startBtn").disabled = true;
-  try {
-    await api("POST", `/api/printers/${p.id}/print`, { file: file.name, slot_map,
-      leveling: $("#optLevel").checked, timelapse: $("#optLapse").checked });
-    $("#printDlg").close(); $("#filesDlg").close(); toast(`Starting ${file.name}`);
-  } catch (ex) { $("#printError").textContent = ex.message; $("#startBtn").disabled = false; }
-};
-
-// ---------------------------------------------------------------- bed mesh
-let meshPrinter = null, meshTimer = null, meshView = null, compare = [];
-async function openMesh(p) {
-  meshPrinter = p; meshView = null; compare = [];
-  $("#meshTitle").textContent = `Bed mesh · ${p.name}`;
-  $("#meshDlg").showModal();
-  showMesh(null);
-  refreshMesh();
-}
-async function refreshMesh() {
-  clearTimeout(meshTimer);
-  if (!$("#meshDlg").open) return;
-  try {
-    const d = await api("GET", `/api/printers/${meshPrinter.id}/mesh`);
-    const c = d.capture, listening = c.state === "listening";
-    $("#capMsg").textContent = c.message;
-    $("#capCount").textContent = listening ? `${c.points ?? 0} of ${c.expected} points` : "";
-    $("#armBtn").classList.toggle("hidden", listening);
-    $("#finishBtn").classList.toggle("hidden", !listening || !c.points);
-    $("#cancelCapBtn").classList.toggle("hidden", !listening);
-    if (listening && c.live) showMesh({ x_mm: c.live.xs, y_mm: c.live.ys, z_mm: c.live.z, live: true });
-    if (c.state === "complete" && c.saved_file && meshView === null) viewSaved(c.saved_file);
-    renderSaved(d.saved);
-  } catch (e) { $("#capMsg").textContent = e.message; }
-  meshTimer = setTimeout(refreshMesh, 1500);
-}
-function renderSaved(saved) {
-  $("#savedList").innerHTML = saved.length ? saved.map(s => `<li class="${meshView === s.file ? "active" : ""}" data-file="${esc(s.file)}">
-      <input type="checkbox" data-cmp ${compare.includes(s.file) ? "checked" : ""} title="Compare">
-      <span class="when">${esc(new Date(s.captured_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }))}
-        <span class="hint">· ${s.range_mm != null ? s.range_mm.toFixed(3) + " mm range" : ""}</span></span>
-      <button class="small danger" data-del title="Delete">✕</button></li>`).join("")
-    : `<li class="hint">None yet.</li>`;
-}
-async function viewSaved(file) {
-  meshView = file; compare = [];
-  try { const m = await api("GET", `/api/printers/${meshPrinter.id}/mesh/${encodeURIComponent(file)}`); showMesh(m); }
-  catch (e) { toast(e.message); }
-}
-async function showCompare() {
-  const [a, b] = await Promise.all(compare.map(f => api("GET", `/api/printers/${meshPrinter.id}/mesh/${encodeURIComponent(f)}`)));
-  const [older, newer] = a.captured_at < b.captured_at ? [a, b] : [b, a];
-  if (JSON.stringify([older.x_mm, older.y_mm]) !== JSON.stringify([newer.x_mm, newer.y_mm]))
-    return toast("These two meshes use different probe grids, so they can't be compared point by point.");
-  const z = newer.z_mm.map((row, j) => row.map((v, i) => v == null || older.z_mm[j][i] == null ? null : v - older.z_mm[j][i]));
-  meshView = "compare";
-  showMesh({ x_mm: newer.x_mm, y_mm: newer.y_mm, z_mm: z, diff: true,
-             title: `Change from ${new Date(older.captured_at).toLocaleDateString()} to ${new Date(newer.captured_at).toLocaleDateString()}` });
-}
-function heatColor(t) { // t in [-1, 1]: blue → near-white → red
-  const lerp = (a, b, k) => Math.round(a + (b - a) * k);
-  const [lo, mid, hi] = [[44, 95, 184], [245, 245, 245], [200, 52, 31]];
-  const [from, to, k] = t < 0 ? [mid, lo, -t] : [mid, hi, t];
-  return `rgb(${lerp(from[0], to[0], k)},${lerp(from[1], to[1], k)},${lerp(from[2], to[2], k)})`;
-}
-function showMesh(m) {
-  const view = $("#meshView");
-  if (!m) { view.className = "empty"; view.innerHTML = "Arm a capture, then run Auto Bed Leveling on the printer's touchscreen. The mesh appears here.";
-            $("#meshStats").innerHTML = ""; $("#meshTitle2").textContent = ""; $("#legendWrap").classList.add("hidden"); return; }
-  const vals = m.z_mm.flat().filter(v => v != null);
-  if (!vals.length) return;
-  const min = Math.min(...vals), max = Math.max(...vals), mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-  const center = m.diff ? 0 : mean, span = Math.max(Math.abs(max - center), Math.abs(min - center), 0.01);
-  const rows = m.y_mm.map((y, j) => ({ y, row: m.z_mm[j] })).reverse();
-  view.className = "";
-  view.innerHTML = `<table class="heat"><tbody>${rows.map(({ y, row }) => `<tr><th>${Math.round(y)}</th>${row.map(v => v == null
-      ? `<td class="miss"></td>` : `<td style="background:${heatColor((v - center) / span)}" title="${v.toFixed(4)} mm">${(m.diff && v > 0 ? "+" : "") + v.toFixed(3)}</td>`).join("")}</tr>`).join("")}
-    <tr><th></th>${m.x_mm.map(x => `<th>${Math.round(x)}</th>`).join("")}</tr></tbody></table>`;
-  $("#meshTitle2").textContent = m.title || (m.live ? "Live capture (in progress)" : m.diff ? "" :
-    `Captured ${new Date(m.captured_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
-  $("#meshStats").innerHTML = `<span>Points <b>${vals.length}</b></span><span>Min <b>${min.toFixed(3)}</b></span>
-    <span>Max <b>${max.toFixed(3)}</b></span><span>${m.diff ? "Largest change" : "Range"} <b>${(m.diff ? Math.max(Math.abs(min), Math.abs(max)) : max - min).toFixed(3)} mm</b></span>`;
-  $("#legendWrap").classList.remove("hidden");
-  $("#lgLo").textContent = (center - span).toFixed(3); $("#lgMid").textContent = center.toFixed(3) + (m.diff ? " (no change)" : " (mean)");
-  $("#lgHi").textContent = (center + span).toFixed(3);
-}
-$("#savedList").addEventListener("click", async e => {
-  const li = e.target.closest("li[data-file]"); if (!li) return;
-  const file = li.dataset.file;
-  if (e.target.matches("[data-del]")) {
-    if (!confirm("Delete this saved mesh?")) return;
-    try { await api("DELETE", `/api/printers/${meshPrinter.id}/mesh/${encodeURIComponent(file)}`);
-          if (meshView === file) { meshView = null; showMesh(null); } refreshMesh(); } catch (ex) { toast(ex.message); }
-  } else if (e.target.matches("[data-cmp]")) {
-    compare = e.target.checked ? [...compare.filter(f => f !== file), file].slice(-2) : compare.filter(f => f !== file);
-    document.querySelectorAll("#savedList [data-cmp]").forEach(cb => cb.checked = compare.includes(cb.closest("li").dataset.file));
-    if (compare.length === 2) showCompare();
-  } else viewSaved(file);
-});
-async function meshAction(action) {
-  try { await api("POST", `/api/printers/${meshPrinter.id}/mesh/${action}`); if (action === "arm") { meshView = null; showMesh(null); } refreshMesh(); }
-  catch (ex) { toast(ex.message); }
-}
-$("#armBtn").onclick = () => meshAction("arm");
-$("#finishBtn").onclick = () => meshAction("finish");
-$("#cancelCapBtn").onclick = () => meshAction("cancel");
-
-// ---------------------------------------------------------------- events
-document.addEventListener("click", async e => {
-  const btn = e.target.closest("button"); if (!btn) return;
-  if (btn.matches("[data-close]")) return btn.closest("dialog").close();
-  if (btn.matches(".tab")) {
-    filter = btn.dataset.filter;
-    document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t === btn));
-    return renderCards();
-  }
-  const cardEl = btn.closest(".card"); if (!cardEl || !btn.dataset.act) return;
-  const p = printerById(cardEl.dataset.id);
-  switch (btn.dataset.act) {
-    case "pause": case "resume": case "stop":
-      if (btn.dataset.act === "stop" && !confirm(`Stop the print on ${p.name}? This can't be undone.`)) return;
-      btn.disabled = true;
-      try { await api("POST", `/api/printers/${p.id}/command`, { action: btn.dataset.act }); toast(`${btn.textContent} sent to ${p.name}`); }
-      catch (ex) { toast(ex.message); btn.disabled = false; }
-      break;
-    case "camera":
-      if (camOpen.has(p.id)) { stopCam(p.id); btn.textContent = "Camera"; }
-      else { camOpen.add(p.id); startCam(p.id); btn.textContent = "Hide camera"; }
-      break;
-    case "reveal": {
-      const code = cardEl.querySelector("[data-code]"), hidden = code.textContent.startsWith("•");
-      code.textContent = hidden ? code.dataset.code : "••••••"; btn.textContent = hidden ? "Hide" : "Show"; break;
-    }
-    case "files": openFiles(p); break;
-    case "mesh": openMesh(p); break;
-    case "edit": openForm(p); break;
-    case "delete":
-      if (confirm(`Remove "${p.name}" from Printer Hub? (Nothing on the printer is changed.)`)) {
-        camOpen.delete(p.id);
-        try { await api("DELETE", `/api/printers/${p.id}`); toast("Printer removed"); loadPrinters(); } catch (ex) { toast(ex.message); }
-      }
-  }
-});
+$("#detailMenuBtn").onclick = e => { const p = printerById(route.id); if (p) menuEl ? closeMenu() : openMenu(p, e.currentTarget, false); };
 $("#addBtn").onclick = () => openForm();
-$("#meshDlg").addEventListener("close", () => clearTimeout(meshTimer));
-loadPrinters().then(pollStatus);
+
+// ===================================================================== data loop
+async function loadPrinters() { printers = await api("GET", "/api/printers"); }
+async function poll() {
+  try {
+    statuses = await api("GET", "/api/status", null, 10000);
+    if (route.name === "home") updateHome(); else updateDetail();
+  } catch {}
+  setTimeout(poll, 2000);
+}
+loadPrinters().then(() => { go(); poll(); }).catch(e => { $("#view").innerHTML = `<p class="empty-home msg">${esc(e.message)}</p>`; });
 </script>
 </body>
 </html>

@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/36494374/README.md)
 # Printer Hub
 
 A local web app for your Elegoo Centauri Carbon 2 and Bambu Lab printers. It runs on your own computer and talks to the printers over your home network. Nothing goes through the cloud.
