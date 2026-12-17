@@ -1,0 +1,12 @@
+data/
+build/
+dist/
+*.spec
+__pycache__/
+PrinterHubData/
+ffmpeg.exe
+ffmpeg.zip
+ffmpeg-dl/
+checksums.sha256
+FFMPEG_LICENSE.txt
+file_version_info.txt

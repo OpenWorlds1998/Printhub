@@ -222,7 +222,7 @@
 <header class="topbar">
   <a class="brand" href="#/">
     <span class="logo">3D</span>
-    <span><b>Printer Dashboard</b><small>CENTAURI CARBON 2 · BAMBU · LAN</small></span>
+    <span><b>Printer Dashboard</b><small>CENTAURI CARBON 2 · BAMBU · LAN<span id="appVersion"></span></small></span>
   </a>
   <div class="crumb hidden" id="crumb"><span>/</span><b id="crumbName"></b><span class="mono" id="crumbIp"></span></div>
   <div class="spacer"></div>
@@ -246,7 +246,7 @@
     <label>Access code <small id="codeHint"></small><input name="access_code" maxlength="64" autocomplete="off" required></label>
     <label>Serial number <small id="serialHint"></small><input name="serial" maxlength="40" autocomplete="off"></label>
     <label id="cameraField" class="hidden">Camera type
-      <select name="camera"><option value="jpeg">P1 / A1 series</option><option value="rtsp">X1 / H2 series (needs ffmpeg)</option></select></label>
+      <select name="camera"><option value="jpeg">P1 / A1 series</option><option value="rtsp">X1 / H2 series</option></select></label>
     <p class="error" id="formError"></p>
     <div class="dlg-actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="saveBtn">Save printer</button></div>
   </form>
@@ -918,6 +918,7 @@ async function poll() {
   } catch {}
   setTimeout(poll, 2000);
 }
+api("GET", "/api/info").then(i => { $("#appVersion").textContent = ` · v${i.version}`; document.documentElement.dataset.version = i.version; }).catch(() => {});
 loadPrinters().then(() => { go(); poll(); }).catch(e => { $("#view").innerHTML = `<p class="empty-home msg">${esc(e.message)}</p>`; });
 </script>
 </body>

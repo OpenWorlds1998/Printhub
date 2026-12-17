@@ -63,3 +63,11 @@ SOFTWARE.
 ## Protocol reference
 
 CC2 protocol details follow the community documentation in danielcherubini/elegoo-homeassistant (docs/CC2_PROTOCOL.md). No code from that project is included.
+
+## FFmpeg
+
+The Windows build of Printer Hub includes `ffmpeg.exe`, an LGPL build of FFmpeg from BtbN/FFmpeg-Builds (https://github.com/BtbN/FFmpeg-Builds). It is used only to read the camera of Bambu Lab X1 and H2 printers, and runs as a separate program. Printer Hub does not link to it.
+
+FFmpeg is licensed under the GNU Lesser General Public License, version 2.1 or later. Its full license text ships inside the .exe as `FFMPEG_LICENSE.txt`. FFmpeg's source code is available at https://ffmpeg.org, and the build scripts at https://github.com/BtbN/FFmpeg-Builds.
+
+To use a different FFmpeg build, place your own `ffmpeg.exe` in the same folder as `PrinterHub.exe`. Printer Hub uses that copy instead of the bundled one.

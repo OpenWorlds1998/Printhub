@@ -29,6 +29,10 @@ else:
     BUNDLE_DIR = Path(__file__).resolve().parent
     DATA_DIR = BUNDLE_DIR / "data"
 INDEX_FILE = BUNDLE_DIR / "index.html"
+try:
+    VERSION = (BUNDLE_DIR / "VERSION").read_text(encoding="utf-8").strip()
+except OSError:
+    VERSION = "dev"
 DATA_FILE = DATA_DIR / "printers.json"
 MAX_UPLOAD = 2 * 1024 ** 3
 ALLOWED_HOSTS = None  # set in main(); None = any Host header (only when --host opens it to the network)
@@ -162,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, INDEX_FILE.read_bytes(), "text/html; charset=utf-8")
         if parts == ["api", "printers"]:
             return self._json(200, load_printers())
+        if parts == ["api", "info"]:
+            return self._json(200, {"version": VERSION})
         if parts == ["api", "status"]:
             return self._json(200, MANAGER.statuses())
         if len(parts) >= 4 and parts[:2] == ["api", "printers"]:
@@ -347,7 +353,7 @@ def main():
     except OSError:
         sys.exit(f"Port {args.port} is in use. Is Printer Hub already running? Try --port 8090.")
     url = f"http://localhost:{args.port}"
-    print(f"Printer Hub is running at {url}")
+    print(f"Printer Hub v{VERSION} is running at {url}")
     print(f"Data folder: {DATA_DIR}")
     print("Keep this window open while you use it. Press Ctrl+C to stop.")
     if not args.no_browser:

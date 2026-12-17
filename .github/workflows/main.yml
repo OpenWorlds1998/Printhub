@@ -3,17 +3,76 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+permissions:
+  contents: write   # lets a version tag publish a GitHub Release
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # LGPL build of ffmpeg, used only for the Bambu X1/H2 camera.
+      # To pin a fixed version, point FFMPEG_BASE at a dated "autobuild-..." release instead of "latest".
+      FFMPEG_BASE: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
+      FFMPEG_ZIP: ffmpeg-master-latest-win64-lgpl.zip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt pyinstaller==6.22.3
-      - run: python -m PyInstaller --onefile --name PrinterHub --add-data "index.html;." --hidden-import paho.mqtt.client server.py
+
+      - name: Check the version
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          Write-Host "Building Printer Hub $v"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "Tag $env:GITHUB_REF_NAME doesn't match VERSION ($v). Update VERSION or the tag."
+          }
+          python tools/make_version_info.py
+
+      - name: Download and check ffmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "$env:FFMPEG_BASE/$env:FFMPEG_ZIP" -OutFile ffmpeg.zip
+          $hash = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
+          try { Invoke-WebRequest "$env:FFMPEG_BASE/checksums.sha256" -OutFile checksums.sha256 } catch { }
+          $line = if (Test-Path checksums.sha256) { Get-Content checksums.sha256 | Where-Object { $_ -match [regex]::Escape($env:FFMPEG_ZIP) } | Select-Object -First 1 }
+          if ($line) {
+            $expected = ($line.Trim() -split '\s+')[0].ToLower()
+            if ($expected -ne $hash) { throw "ffmpeg checksum mismatch: expected $expected, got $hash" }
+            Write-Host "ffmpeg checksum verified: $hash"
+          } else {
+            Write-Host "No published checksum found. ffmpeg download SHA-256: $hash"
+          }
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dl
+          Copy-Item (Get-ChildItem ffmpeg-dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName ffmpeg.exe
+          $lic = Get-ChildItem ffmpeg-dl -Recurse -Filter LICENSE.txt | Select-Object -First 1
+          if ($lic) { Copy-Item $lic.FullName FFMPEG_LICENSE.txt } else { Set-Content FFMPEG_LICENSE.txt "FFmpeg (LGPL build) from https://github.com/BtbN/FFmpeg-Builds - source code: https://ffmpeg.org" }
+          .\ffmpeg.exe -hide_banner -version | Select-Object -First 1
+
+      - run: python -m PyInstaller --onefile --name PrinterHub --version-file file_version_info.txt --add-data "index.html;." --add-data "VERSION;." --add-binary "ffmpeg.exe;." --add-data "FFMPEG_LICENSE.txt;." --add-data "THIRD_PARTY_NOTICES.md;." --hidden-import paho.mqtt.client server.py
+
+      - name: Show the fingerprint of the finished .exe
+        shell: pwsh
+        run: |
+          $h = Get-FileHash dist/PrinterHub.exe -Algorithm SHA256
+          $mb = [math]::Round((Get-Item dist/PrinterHub.exe).Length / 1MB, 1)
+          Write-Host "PrinterHub.exe  $mb MB  SHA-256 $($h.Hash)"
+          "$($h.Hash)  PrinterHub.exe" | Out-File -Encoding ascii dist/PrinterHub.exe.sha256
+
       - uses: actions/upload-artifact@v4
         with:
           name: PrinterHub-windows
-          path: dist/PrinterHub.exe
+          path: |
+            dist/PrinterHub.exe
+            dist/PrinterHub.exe.sha256
+
+      - name: Publish the GitHub Release (version tags only)
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/release_notes.py > release-notes.md
+          Compress-Archive -Path dist/PrinterHub.exe, dist/PrinterHub.exe.sha256 -DestinationPath "dist/PrinterHub-$env:GITHUB_REF_NAME-windows.zip"
+          gh release create $env:GITHUB_REF_NAME "dist/PrinterHub-$env:GITHUB_REF_NAME-windows.zip" dist/PrinterHub.exe dist/PrinterHub.exe.sha256 --title "Printer Hub $env:GITHUB_REF_NAME" --notes-file release-notes.md

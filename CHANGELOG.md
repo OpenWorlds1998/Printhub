@@ -1,0 +1,30 @@
+# Changelog
+
+Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
+a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
+
+## [1.0.0] - 2026-12-17
+
+First release.
+
+### Dashboard
+- Home page with a card for every printer: live camera preview, status, current file, progress, time left and temperatures. Camera previews can be turned off.
+- A page for each printer with a large live camera (full screen and reconnect), the current print with thumbnail, progress, layer, elapsed and remaining time, and Pause, Resume and Stop.
+- Add, edit and remove printers. Data is kept in a `PrinterHubData` folder beside the program.
+
+### Elegoo Centauri Carbon 2
+- Live status over the printer's LAN Only connection; finds the serial number automatically.
+- Nozzle and bed temperature, heaters off, overhead light, print speed mode (Silent, Balanced, Sport, Ludicrous), part fan and firmware version.
+- CANVAS slot overview, and starting a print with each filament mapped to a CANVAS slot (suggested by material and color).
+- Files on the printer and on a USB drive, with thumbnails; drag-and-drop upload; delete.
+- Bed mesh capture during Auto Bed Leveling, saved history, flatness rating and comparison between captures. Files are compatible with cc2-bed-mesh.
+
+### Bambu Lab
+- Live status; pause, resume and stop; nozzle and bed temperature, light and print speed (speed during prints only).
+- Camera for P1/A1 and X1/H2 printers; ffmpeg is built into the Windows program for X1/H2.
+- Files on the printer's storage: list, upload and delete.
+
+### Security
+- Listens only on the local computer by default; refuses requests from other websites and DNS-rebinding attempts.
+- No internet connections while running; no accounts or telemetry.
+- Windows build records a SHA-256 fingerprint of `PrinterHub.exe`.

@@ -18,6 +18,8 @@ import http.client
 import json
 import random
 import shutil
+import sys
+from pathlib import Path
 import socket
 import ssl
 import struct
@@ -29,6 +31,22 @@ import urllib.request
 import uuid
 
 ACTIONS = ("pause", "resume", "stop")
+
+
+def ffmpeg_path():
+    """Find ffmpeg: next to PrinterHub.exe first (so it can be swapped for another
+    build), then the copy bundled inside the .exe, then the system PATH."""
+    bases = []
+    if getattr(sys, "frozen", False):
+        bases.append(Path(sys.executable).resolve().parent)
+        if getattr(sys, "_MEIPASS", None):
+            bases.append(Path(sys._MEIPASS))
+    bases.append(Path(__file__).resolve().parent)
+    for base in bases:
+        for name in ("ffmpeg.exe", "ffmpeg"):
+            if (base / name).is_file():
+                return str(base / name)
+    return shutil.which("ffmpeg")
 
 
 def insecure_ctx():
@@ -921,14 +939,17 @@ class BambuDriver(Driver):
             s.close()
 
     def _rtsp_frames(self):
-        if not shutil.which("ffmpeg"):
-            raise PrinterError("ffmpeg is needed for the X1/H2 camera. Install it and restart Printer Hub.")
+        ffmpeg = ffmpeg_path()
+        if not ffmpeg:
+            raise PrinterError("ffmpeg is needed for the X1/H2 camera, and this copy of Printer Hub "
+                               "doesn't include it. Use a build that bundles ffmpeg, or install ffmpeg.")
         code = urllib.parse.quote(self.p["access_code"], safe="")
         proc = subprocess.Popen(
-            ["ffmpeg", "-loglevel", "error", "-rtsp_transport", "tcp",
+            [ffmpeg, "-loglevel", "error", "-rtsp_transport", "tcp",
              "-i", f"rtsps://bblp:{code}@{self.p['ip']}:322/streaming/live/1",
              "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "5", "pipe:1"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         buf = b""
         try:
             while True:

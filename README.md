@@ -8,7 +8,7 @@ A local web app for your Elegoo Centauri Carbon 2 and Bambu Lab printers. It run
 |---|---|---|
 | Printer list (add, edit, remove) | ✅ | ✅ |
 | Live status, temperatures and progress | ✅ | ✅ |
-| Camera | ✅ | ✅ (P1/A1 built in; X1/H2 needs ffmpeg) |
+| Camera | ✅ | ✅ (P1/A1 and X1/H2; ffmpeg is built into the .exe) |
 | Pause, resume, stop | ✅ | ✅ |
 | Set nozzle/bed temperature, heaters off | ✅ | ✅ |
 | Overhead light, print speed mode | ✅ | ✅ (speed during prints only) |
@@ -30,6 +30,8 @@ To build the .exe, pick one:
 
 - **On your Windows PC:** install Python 3.9+ from python.org (tick "Add python.exe to PATH"), then double-click `build_exe.bat`. The app appears in `dist\PrinterHub.exe`.
 - **Without installing Python:** put this folder in a GitHub repository, open the **Actions** tab, run **Build PrinterHub.exe**, and download the result from that run's artifacts.
+
+The .exe includes ffmpeg for the Bambu X1/H2 camera, so it's larger than the app alone. The build log shows its exact size and SHA-256 fingerprint, and the download includes `PrinterHub.exe.sha256`. When running from Python instead of the .exe, the X1/H2 camera needs ffmpeg installed separately.
 
 Windows SmartScreen may warn the first time because the .exe isn't code-signed. Choose **More info › Run anyway**.
 
@@ -64,3 +66,15 @@ Your browser opens http://localhost:8080. Options: `--port 9000`, `--no-browser`
 - `mesh.py`: bed mesh capture and storage
 - `index.html`: the interface
 - `build_exe.bat`, `.github/workflows/build-exe.yml`: build the portable .exe
+
+## Versions and releases
+
+The current version is in the `VERSION` file, and every change is listed in `CHANGELOG.md`. The dashboard header and the startup window show the version, and so does Windows under PrinterHub.exe › Properties › Details.
+
+To publish a new version:
+
+1. Update `VERSION` (for example to `1.0.1`) and add a section for it at the top of `CHANGELOG.md`.
+2. Commit, then create a tag that matches, with a `v` in front: `git tag v1.0.1` and `git push origin v1.0.1`.
+3. GitHub builds the .exe and creates a Release page with `PrinterHub.exe`, its SHA-256 fingerprint, and the changelog notes.
+
+Running **Build PrinterHub.exe** by hand from the Actions tab still works for test builds; those aren't published as a Release.
