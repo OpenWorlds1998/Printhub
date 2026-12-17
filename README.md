@@ -1,3 +1,4 @@
+[README.md](https://github.com/user-attachments/files/36494374/README.md)
 # Printer Hub
 
 A local web app for your Elegoo Centauri Carbon 2 and Bambu Lab printers. It runs on your own computer and talks to the printers over your home network. Nothing goes through the cloud.
@@ -10,7 +11,9 @@ A local web app for your Elegoo Centauri Carbon 2 and Bambu Lab printers. It run
 | Live status, temperatures and progress | ✅ | ✅ |
 | Camera | ✅ | ✅ (P1/A1 built in; X1/H2 needs ffmpeg) |
 | Pause, resume, stop | ✅ | ✅ |
-| Upload and delete files | ✅ (.gcode) | ✅ (.3mf, .gcode on the SD card) |
+| Set nozzle/bed temperature, heaters off | ✅ | ✅ |
+| Overhead light, print speed mode | ✅ | ✅ (speed during prints only) |
+| Upload (drag and drop) and delete files | ✅ (.gcode; also lists a USB drive) | ✅ (.3mf, .gcode on the SD card) |
 | Start a print with CANVAS slot mapping | ✅ | – |
 | Bed mesh capture, history and compare | ✅ | – |
 
@@ -41,6 +44,8 @@ python server.py
 Your browser opens http://localhost:8080. Options: `--port 9000`, `--no-browser`, and `--host 0.0.0.0` to use it from your phone on the same Wi-Fi. That last option exposes your access codes to anyone on your network, so only use it on a network you trust.
 
 ## Using it
+
+- **Home page:** every printer as a card with a live camera preview (untick **Camera previews** to turn them off). Click a card to open that printer's own page.
 
 - **Add printer:** choose the type and enter the name, IP address and access code. The CC2's serial number is found automatically.
 - **Camera:** toggles a live view on the printer's card.
