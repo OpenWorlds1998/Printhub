@@ -3,6 +3,11 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: write   # lets a version tag publish a GitHub Release
 jobs:
@@ -75,4 +80,12 @@ jobs:
         run: |
           python tools/release_notes.py > release-notes.md
           Compress-Archive -Path dist/PrinterHub.exe, dist/PrinterHub.exe.sha256 -DestinationPath "dist/PrinterHub-$env:GITHUB_REF_NAME-windows.zip"
-          gh release create $env:GITHUB_REF_NAME "dist/PrinterHub-$env:GITHUB_REF_NAME-windows.zip" dist/PrinterHub.exe dist/PrinterHub.exe.sha256 --title "Printer Hub $env:GITHUB_REF_NAME" --notes-file release-notes.md
+          $files = @("dist/PrinterHub-$env:GITHUB_REF_NAME-windows.zip", "dist/PrinterHub.exe", "dist/PrinterHub.exe.sha256")
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # The release was created on GitHub's website: attach the files and the changelog notes.
+            gh release upload $env:GITHUB_REF_NAME @files --clobber
+            gh release edit $env:GITHUB_REF_NAME --title "Printer Hub $env:GITHUB_REF_NAME" --notes-file release-notes.md
+          } else {
+            gh release create $env:GITHUB_REF_NAME @files --title "Printer Hub $env:GITHUB_REF_NAME" --notes-file release-notes.md
+          }

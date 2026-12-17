@@ -74,7 +74,7 @@ The current version is in the `VERSION` file, and every change is listed in `CHA
 To publish a new version:
 
 1. Update `VERSION` (for example to `1.0.1`) and add a section for it at the top of `CHANGELOG.md`.
-2. Commit, then create a tag that matches, with a `v` in front: `git tag v1.0.1` and `git push origin v1.0.1`.
-3. GitHub builds the .exe and creates a Release page with `PrinterHub.exe`, its SHA-256 fingerprint, and the changelog notes.
+2. Commit and push, then on GitHub open **Releases › Draft a new release**, type the tag (for example `v1.0.1`, matching `VERSION` with a `v` in front) and click **Publish release**. Pushing a tag with git (`git push origin v1.0.1`) works too.
+3. GitHub builds the .exe and attaches it to the Release page, with `PrinterHub.exe`, its SHA-256 fingerprint, and the changelog notes.
 
 Running **Build PrinterHub.exe** by hand from the Actions tab still works for test builds; those aren't published as a Release.
