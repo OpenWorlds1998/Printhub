@@ -246,7 +246,7 @@
     <label>Access code <small id="codeHint"></small><input name="access_code" maxlength="64" autocomplete="off" required></label>
     <label>Serial number <small id="serialHint"></small><input name="serial" maxlength="40" autocomplete="off"></label>
     <label id="cameraField" class="hidden">Camera type
-      <select name="camera"><option value="jpeg">P1 / A1 series</option><option value="rtsp">X1 / H2 series</option></select></label>
+      <select name="camera"><option value="auto">Auto-detect</option><option value="jpeg">P1 / A1 series</option><option value="rtsp">X1 / H2 series</option></select></label>
     <p class="error" id="formError"></p>
     <div class="dlg-actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="saveBtn">Save printer</button></div>
   </form>
@@ -278,7 +278,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&l
 const color = c => /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c || "") ? (c.startsWith("#") ? c : "#" + c).slice(0, 7) : "#666";
 const ACTIVE = ["printing", "preparing", "paused", "pausing"];
 const MODELS = { elegoo: "Centauri Carbon 2", bambu: "Bambu Lab" };
-const SPEEDS = [["Silent", "50%"], ["Balanced", "100%"], ["Sport", "150%"], ["Ludicrous", "200%"]];
+const SPEED_NAMES = ["Silent", "Balanced", "Sport", "Ludicrous"];
+// The same four modes run at different speeds on each brand.
+const SPEED_PCT = { elegoo: ["50%", "100%", "125%", "150%"], bambu: ["50%", "100%", "124%", "166%"] };
 const ICON = {
   cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg>',
   cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>',
@@ -501,7 +503,7 @@ function renderDetail(p) {
           <div class="row" style="margin-top:.4rem"><div class="label"><b>Overhead light</b><span id="lightTxt">–</span></div>
             <button class="switch" role="switch" aria-checked="false" id="lightSw" aria-label="Overhead light"></button></div>
           <div class="row"><div class="label"><b>Print speed</b><span id="speedTxt">–</span></div>
-            <div class="seg" id="speedSeg">${SPEEDS.map(([n, pct], i) => `<button data-speed="${i}" aria-pressed="false">${n}<small>${pct}</small></button>`).join("")}</div></div>
+            <div class="seg" id="speedSeg">${SPEED_NAMES.map((n, i) => `<button data-speed="${i}" aria-pressed="false">${n}<small>${SPEED_PCT[p.type][i]}</small></button>`).join("")}</div></div>
           <dl class="kv">
             <dt>Model</dt><dd id="kvModel">–</dd><dt>Serial</dt><dd id="kvSerial">–</dd>
             <dt>Part fan</dt><dd id="kvFan">–</dd><dt>Firmware</dt><dd id="kvFw">–</dd>
@@ -549,7 +551,7 @@ function renderDetail(p) {
   });
   $("#heatersOff").onclick = () => control({ kind: "temperature", nozzle: 0, bed: 0 }, "Heaters off");
   $("#lightSw").onclick = e => control({ kind: "light", on: e.currentTarget.getAttribute("aria-checked") !== "true" });
-  $$("[data-speed]").forEach(b => b.onclick = () => control({ kind: "speed", mode: Number(b.dataset.speed) }, `Speed: ${SPEEDS[b.dataset.speed][0]}`));
+  $$("[data-speed]").forEach(b => b.onclick = () => control({ kind: "speed", mode: Number(b.dataset.speed) }, `Speed: ${SPEED_NAMES[b.dataset.speed]} (${SPEED_PCT[p.type][b.dataset.speed]})`));
   // files
   setupDrop(p);
   $("#filesRefresh").onclick = loadFiles;
@@ -597,7 +599,7 @@ function updateDetail() {
   $("#lightSw").setAttribute("aria-checked", s.light === true);
   $("#lightTxt").textContent = s.light == null ? "–" : s.light ? "On" : "Off";
   $$("[data-speed]").forEach(btn => btn.setAttribute("aria-pressed", Number(btn.dataset.speed) === s.speed_mode));
-  $("#speedTxt").textContent = s.speed_mode != null ? SPEEDS[s.speed_mode]?.[0] ?? "–" : "–";
+  $("#speedTxt").textContent = s.speed_mode != null && SPEED_NAMES[s.speed_mode] ? `${SPEED_NAMES[s.speed_mode]} · ${SPEED_PCT[p.type][s.speed_mode]}` : "–";
   $("#kvModel").textContent = s.model || MODELS[p.type];
   $("#kvSerial").textContent = s.serial || p.serial || "–";
   $("#kvFan").textContent = s.part_fan != null ? s.part_fan + "%" : "–";
@@ -841,7 +843,7 @@ function openForm(p = null) {
   $("#formTitle").textContent = p ? "Edit printer" : "Add printer";
   $("#saveBtn").textContent = p ? "Save changes" : "Save printer";
   $("#formError").textContent = "";
-  if (p) { f.type.value = p.type; f.name.value = p.name; f.ip.value = p.ip; f.access_code.value = p.access_code; f.serial.value = p.serial || ""; f.camera.value = p.camera || "jpeg"; }
+  if (p) { f.type.value = p.type; f.name.value = p.name; f.ip.value = p.ip; f.access_code.value = p.access_code; f.serial.value = p.serial || ""; f.camera.value = p.camera || "auto"; }
   syncType(); $("#dlg").showModal(); f.name.focus();
 }
 function syncType() {

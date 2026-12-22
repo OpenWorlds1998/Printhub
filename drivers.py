@@ -12,6 +12,7 @@ BambuDriver - Bambu Lab LAN mode. MQTT over TLS on 8883 (user "bblp"), camera
               the SD card over implicit FTPS (port 990).
 """
 import base64
+import collections
 import ftplib
 import hashlib
 import http.client
@@ -902,13 +903,19 @@ class BambuDriver(Driver):
 
     # --------------------------------------------------------------- camera
     def camera_frames(self):
-        if self.p.get("camera") == "rtsp":
+        mode = getattr(self, "_cam_mode", None) or self.p.get("camera") or "auto"
+        if mode == "rtsp":
             return self._rtsp_frames()
         try:
             sock = self._jpeg_socket()
         except OSError as e:
+            if mode == "auto":  # X1, H2 and similar printers stream over RTSPS instead
+                self._cam_mode = "rtsp"
+                return self._rtsp_frames()
             raise PrinterError(f"Camera unavailable ({e.__class__.__name__}). If this is an X1 or H2, "
-                               "edit the printer and choose the X1 / H2 camera type.") from e
+                               "edit the printer and set the camera type to Auto or X1 / H2.") from e
+        if mode == "auto":
+            self._cam_mode = "jpeg"
         return self._jpeg_frames(sock)
 
     def _jpeg_socket(self):
@@ -938,6 +945,21 @@ class BambuDriver(Driver):
         finally:
             s.close()
 
+    def _explain_ffmpeg(self, lines):
+        """Turn ffmpeg's last error lines into a message for the card, without the access code."""
+        code = self.p["access_code"]
+        text = " ".join(lines).replace(urllib.parse.quote(code, safe=""), "****").replace(code, "****")
+        low = text.lower()
+        if "401" in low or "unauthorized" in low:
+            return "The printer refused the access code for the camera. Check the access code in Edit printer."
+        if any(k in low for k in ("connection refused", "timed out", "timeout", "no route", "unreachable", "error number -138")):
+            return ("Can't reach the camera on port 322. On the printer, turn on LAN mode liveview in its network "
+                    "settings, and close the camera in Bambu Studio or Bambu Handy if it's open there.")
+        if "protocol not found" in low:
+            return "This copy of ffmpeg can't open secure (RTSPS) streams. Use the ffmpeg bundled with Printer Hub."
+        last = (lines[-1] if lines else "").replace(urllib.parse.quote(code, safe=""), "****").replace(code, "****")
+        return "The camera stream ended." + (f" ffmpeg said: {last[:220]}" if last else "")
+
     def _rtsp_frames(self):
         ffmpeg = ffmpeg_path()
         if not ffmpeg:
@@ -945,12 +967,20 @@ class BambuDriver(Driver):
                                "doesn't include it. Use a build that bundles ffmpeg, or install ffmpeg.")
         code = urllib.parse.quote(self.p["access_code"], safe="")
         proc = subprocess.Popen(
-            [ffmpeg, "-loglevel", "error", "-rtsp_transport", "tcp",
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "10000000",
              "-i", f"rtsps://bblp:{code}@{self.p['ip']}:322/streaming/live/1",
-             "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "5", "pipe:1"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+             "-an", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "5", "pipe:1"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        buf = b""
+        errors = collections.deque(maxlen=12)
+
+        def read_errors():
+            for raw in iter(proc.stderr.readline, b""):
+                line = raw.decode("utf-8", "replace").strip()
+                if line:
+                    errors.append(line)
+        threading.Thread(target=read_errors, daemon=True).start()
+        buf, frames = b"", 0
         try:
             while True:
                 chunk = proc.stdout.read(65536)
@@ -962,10 +992,20 @@ class BambuDriver(Driver):
                     end = buf.find(b"\xff\xd9", start + 2)
                     if start < 0 or end < 0:
                         break
+                    frames += 1
                     yield buf[start:end + 2]
                     buf = buf[end + 2:]
                 if len(buf) > 5_000_000:
                     buf = b""
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+            time.sleep(0.2)  # let the error reader catch the last lines
+            message = self._explain_ffmpeg(list(errors))
+            print(f"[{self.p['name']}] X1/H2 camera: ffmpeg exited (code {proc.returncode}) after {frames} frames. "
+                  + " | ".join(errors).replace(code, "****").replace(self.p["access_code"], "****"), flush=True)
+            raise PrinterError(message)
         finally:
             proc.kill()
 

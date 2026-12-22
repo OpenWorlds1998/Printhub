@@ -84,7 +84,7 @@ def validate(payload):
         raise ValueError("Bambu printers need the serial number for live status")
     out = {"type": t, "name": name, "ip": ip, "access_code": code, "serial": serial}
     if t == "bambu":
-        out["camera"] = "rtsp" if payload.get("camera") == "rtsp" else "jpeg"
+        out["camera"] = payload.get("camera") if payload.get("camera") in ("jpeg", "rtsp") else "auto"
     return out
 
 

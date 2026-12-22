@@ -3,6 +3,15 @@
 Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
 a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
 
+## [1.0.1] - 2026-12-22
+
+### Fixed
+- Bambu X1/H2 camera: when the stream can't start, the card now says why (liveview turned off, access code refused, camera unreachable) instead of "The camera stream ended". ffmpeg's own error is also printed in the Printer Hub window, with the access code hidden.
+- Print speed percentages now match each brand: Centauri Carbon 2 runs Silent, Balanced, Sport and Ludicrous at 50, 100, 125 and 150%; Bambu Lab at 50, 100, 124 and 166%.
+
+### Changed
+- Bambu camera type now defaults to Auto-detect, which tries the P1/A1 camera first and switches to the X1/H2 stream when that isn't available.
+
 ## [1.0.0] - 2026-12-17
 
 First release.
