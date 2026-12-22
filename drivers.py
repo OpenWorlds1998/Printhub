@@ -36,6 +36,17 @@ import uuid
 ACTIONS = ("pause", "resume", "stop")
 
 
+FFMPEG_PROCS = set()  # running ffmpeg processes, stopped when Printer Hub quits
+
+
+def kill_ffmpeg():
+    for proc in list(FFMPEG_PROCS):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
 def ffmpeg_path():
     """Find ffmpeg: next to PrinterHub.exe first (so it can be swapped for another
     build), then the copy bundled inside the .exe, then the system PATH."""
@@ -1152,6 +1163,7 @@ class BambuDriver(Driver):
              "-an", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "5", "pipe:1"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        FFMPEG_PROCS.add(proc)
         errors = collections.deque(maxlen=12)
 
         def read_errors():
@@ -1190,6 +1202,7 @@ class BambuDriver(Driver):
             raise PrinterError(message)
         finally:
             proc.kill()
+            FFMPEG_PROCS.discard(proc)
             relay.close()
 
     # ---------------------------------------------------------------- files
@@ -1295,3 +1308,10 @@ class Manager:
 
     def statuses(self):
         return {pid: d.snapshot() for pid, d in list(self.drivers.items())}
+
+    def stop_all(self):
+        for d in list(self.drivers.values()):
+            try:
+                d.stop()
+            except Exception:  # noqa: BLE001
+                pass

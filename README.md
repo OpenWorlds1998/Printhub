@@ -24,7 +24,7 @@ A local web app for your Elegoo Centauri Carbon 2 and Bambu Lab printers. It run
 
 ## Option 1: Portable Windows app (.exe)
 
-Build it once, then copy `PrinterHub.exe` anywhere, such as a USB stick. Double-click it and your browser opens Printer Hub. It saves its data in a `PrinterHubData` folder next to the .exe. Keep the black console window open while you use it, and close it to quit.
+Copy `PrinterHub.exe` anywhere, such as a USB stick. Double-click it and Printer Hub opens in its own window; close the window to quit. It saves its data, and a log file (`printerhub.log`), in a `PrinterHubData` folder next to the .exe. To use Printer Hub from your phone, start it with `PrinterHub.exe --server --host 0.0.0.0` instead: it then runs without a window until you stop it in Task Manager.
 
 To build the .exe, pick one:
 

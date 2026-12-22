@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Printer Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%230e1014' stroke='%23f97316' stroke-width='2.5'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='12' font-weight='700' fill='%23f97316' text-anchor='middle'%3E3D%3C/text%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #0e1014; --panel: #161920; --panel-2: #1c2028; --line: #262b34; --line-2: #313744;
@@ -920,6 +921,12 @@ async function poll() {
   } catch {}
   setTimeout(poll, 2000);
 }
+// Tell Printer Hub this page is open, so the app can quit when its window closes.
+const PAGE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+const hello = () => fetch("/api/hello", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: PAGE_ID }) }).catch(() => {});
+hello(); setInterval(hello, 20000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") hello(); });
+addEventListener("pagehide", () => navigator.sendBeacon("/api/bye", new Blob([JSON.stringify({ id: PAGE_ID })], { type: "application/json" })));
 api("GET", "/api/info").then(i => { $("#appVersion").textContent = ` · v${i.version}`; document.documentElement.dataset.version = i.version; }).catch(() => {});
 loadPrinters().then(() => { go(); poll(); }).catch(e => { $("#view").innerHTML = `<p class="empty-home msg">${esc(e.message)}</p>`; });
 </script>

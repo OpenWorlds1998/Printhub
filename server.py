@@ -12,13 +12,15 @@ import re
 import sys
 import tempfile
 import threading
+import urllib.request
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from drivers import CC2Driver, Manager, PrinterError
+import app_window
+from drivers import CC2Driver, Manager, PrinterError, kill_ffmpeg
 from mesh import MeshCapture, MeshStore
 
 # Bundled files live in the PyInstaller temp dir; data lives next to the .exe.
@@ -35,6 +37,7 @@ except OSError:
     VERSION = "dev"
 DATA_FILE = DATA_DIR / "printers.json"
 MAX_UPLOAD = 2 * 1024 ** 3
+TRACKER = None  # set in window mode: quits when the last page closes
 ALLOWED_HOSTS = None  # set in main(); None = any Host header (only when --host opens it to the network)
 SAFE_NAME = re.compile(r"^[^/\\:*?\"<>|\x00-\x1f]{1,200}$")
 
@@ -205,6 +208,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post(self):
         parts, _ = self._route()
+        if parts in (["api", "hello"], ["api", "bye"]):
+            page = str(self._body().get("id", ""))[:40]
+            if TRACKER and page:
+                (TRACKER.hello if parts[1] == "hello" else TRACKER.bye)(page)
+            return self._json(200, {"ok": True})
         if parts == ["api", "printers"]:
             clean = validate(self._body())
             with _lock:
@@ -337,31 +345,72 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, d.mesh.snapshot())
 
 
+def _existing_instance(port):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=2) as r:
+            return "version" in json.loads(r.read())
+    except (OSError, ValueError):
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description="Printer Hub")
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other devices on your network connect")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--server", action="store_true",
+                    help="run without a window and keep running (for use from other devices)")
+    ap.add_argument("--no-browser", action="store_true", help="same as --server")
+    ap.add_argument("--window", action="store_true", help="open in an app window (the default for the .exe)")
     args = ap.parse_args()
-    global ALLOWED_HOSTS
+    frozen = getattr(sys, "frozen", False)
+    mode = "server" if (args.server or args.no_browser) else "window" if (frozen or args.window) else "browser"
+    log_path = app_window.setup_log(DATA_DIR)
+
+    global ALLOWED_HOSTS, TRACKER
     if args.host in ("127.0.0.1", "localhost"):
         ALLOWED_HOSTS = {f"localhost:{args.port}", f"127.0.0.1:{args.port}"}
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    MANAGER.sync(load_printers())
+    url = f"http://localhost:{args.port}"
     try:
         server = ThreadingHTTPServer((args.host, args.port), Handler)
     except OSError:
-        sys.exit(f"Port {args.port} is in use. Is Printer Hub already running? Try --port 8090.")
-    url = f"http://localhost:{args.port}"
-    print(f"Printer Hub v{VERSION} is running at {url}")
-    print(f"Data folder: {DATA_DIR}")
-    print("Keep this window open while you use it. Press Ctrl+C to stop.")
-    if not args.no_browser:
+        if mode != "server" and _existing_instance(args.port):
+            # Already running: just show it.
+            if mode == "window":
+                app_window.open_window(url, DATA_DIR / "window-profile")
+            else:
+                webbrowser.open(url)
+            return
+        app_window.message_box(f"Port {args.port} is in use by another program, so Printer Hub can't start.\n\n"
+                               f"Start it with a different port, for example:  PrinterHub.exe --port 8090")
+        sys.exit(1)
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    MANAGER.sync(load_printers())
+    print(f"Printer Hub v{VERSION} is running at {url}", flush=True)
+    print(f"Data folder: {DATA_DIR}" + (f"   Log: {log_path}" if log_path else ""), flush=True)
+
+    def quit_app(reason):
+        print(f"Shutting down: {reason}.", flush=True)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    if mode == "window":
+        TRACKER = app_window.PageTracker(quit_app)
+        proc = app_window.open_window(url, DATA_DIR / "window-profile")
+        if proc:
+            app_window.watch_process(proc, quit_app)
+    elif mode == "browser":
+        print("Keep this window open while you use it. Press Ctrl+C to stop.", flush=True)
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    else:
+        print("Running without a window. Press Ctrl+C to stop.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopped.")
+        print("\nStopped.", flush=True)
+    finally:
+        kill_ffmpeg()
+        MANAGER.stop_all()
+        server.server_close()
 
 
 if __name__ == "__main__":

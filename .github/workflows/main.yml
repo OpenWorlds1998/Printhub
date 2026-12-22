@@ -55,7 +55,7 @@ jobs:
           if ($lic) { Copy-Item $lic.FullName FFMPEG_LICENSE.txt } else { Set-Content FFMPEG_LICENSE.txt "FFmpeg (LGPL build) from https://github.com/BtbN/FFmpeg-Builds - source code: https://ffmpeg.org" }
           .\ffmpeg.exe -hide_banner -version | Select-Object -First 1
 
-      - run: python -m PyInstaller --onefile --name PrinterHub --version-file file_version_info.txt --add-data "index.html;." --add-data "VERSION;." --add-binary "ffmpeg.exe;." --add-data "FFMPEG_LICENSE.txt;." --add-data "THIRD_PARTY_NOTICES.md;." --hidden-import paho.mqtt.client server.py
+      - run: python -m PyInstaller --onefile --noconsole --name PrinterHub --version-file file_version_info.txt --add-data "index.html;." --add-data "VERSION;." --add-binary "ffmpeg.exe;." --add-data "FFMPEG_LICENSE.txt;." --add-data "THIRD_PARTY_NOTICES.md;." --hidden-import paho.mqtt.client server.py
 
       - name: Show the fingerprint of the finished .exe
         shell: pwsh

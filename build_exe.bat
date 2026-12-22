@@ -19,7 +19,7 @@ if not exist FFMPEG_LICENSE.txt echo FFmpeg (LGPL build) from https://github.com
 certutil -hashfile ffmpeg.zip SHA256 2>nul
 
 python tools\make_version_info.py || goto :fail
-python -m PyInstaller --onefile --name PrinterHub --version-file file_version_info.txt --add-data "index.html;." --add-data "VERSION;." --add-binary "ffmpeg.exe;." --add-data "FFMPEG_LICENSE.txt;." --add-data "THIRD_PARTY_NOTICES.md;." --hidden-import paho.mqtt.client server.py || goto :fail
+python -m PyInstaller --onefile --noconsole --name PrinterHub --version-file file_version_info.txt --add-data "index.html;." --add-data "VERSION;." --add-binary "ffmpeg.exe;." --add-data "FFMPEG_LICENSE.txt;." --add-data "THIRD_PARTY_NOTICES.md;." --hidden-import paho.mqtt.client server.py || goto :fail
 echo.
 echo Done. Your portable app is dist\PrinterHub.exe
 certutil -hashfile dist\PrinterHub.exe SHA256

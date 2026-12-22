@@ -3,6 +3,16 @@
 Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
 a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
 
+## [1.1.0] - 2026-12-22
+
+### Added
+- Printer Hub opens in its own app window (Microsoft Edge's app mode, or Chrome's), with no console window. Without Edge or Chrome it uses the default browser.
+- Closing the window quits Printer Hub, including any camera connections.
+- Starting PrinterHub.exe while it's already running opens a window on the running copy instead of showing an error.
+- `PrinterHub.exe --server` runs without a window and keeps running, for use from other devices.
+- Messages, including camera diagnostics, go to `PrinterHubData\printerhub.log`.
+- The page has its own icon in the window and taskbar.
+
 ## [1.0.4] - 2026-12-22
 
 ### Fixed
