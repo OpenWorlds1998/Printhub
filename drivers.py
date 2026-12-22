@@ -18,6 +18,8 @@ import hashlib
 import http.client
 import json
 import random
+import re
+import select
 import shutil
 import sys
 from pathlib import Path
@@ -730,6 +732,69 @@ BAMBU_STATES = {
 }
 
 
+class TLSRelay:
+    """A one-connection local relay: plain TCP on 127.0.0.1 <-> TLS to the printer.
+
+    ffmpeg's TLS on Windows can't complete the handshake with Bambu cameras, while
+    Python's TLS (the same one used for status and controls) can. So Printer Hub does
+    the TLS itself and gives ffmpeg a plain rtsp:// address on this computer only.
+    """
+
+    def __init__(self, host, port):
+        self.host, self.port = host, port
+        self.error = None
+        self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.server.bind(("127.0.0.1", 0))
+        self.server.listen(1)
+        self.server.settimeout(20)
+        self.local_port = self.server.getsockname()[1]
+        self._closed = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        client = remote = None
+        try:
+            client, _ = self.server.accept()
+            try:
+                raw = socket.create_connection((self.host, self.port), timeout=10)
+                remote = insecure_ctx().wrap_socket(raw, server_hostname=self.host)
+            except (OSError, ssl.SSLError) as e:
+                self.error = f"{e.__class__.__name__}: {e}"
+                return
+            client.settimeout(None)
+            remote.settimeout(None)
+            while not self._closed.is_set():
+                if remote.pending():
+                    ready = [remote]
+                else:
+                    ready, _, _ = select.select([client, remote], [], [], 30)
+                for sock in ready:
+                    try:
+                        data = sock.recv(65536)
+                    except ssl.SSLWantReadError:
+                        continue
+                    if not data:
+                        return
+                    (client if sock is remote else remote).sendall(data)
+        except (OSError, ssl.SSLError) as e:
+            if not self._closed.is_set() and not self.error:
+                self.error = f"{e.__class__.__name__}: {e}"
+        finally:
+            for sock in (client, remote, self.server):
+                try:
+                    if sock:
+                        sock.close()
+                except OSError:
+                    pass
+
+    def close(self):
+        self._closed.set()
+        try:
+            self.server.close()
+        except OSError:
+            pass
+
+
 class ImplicitFTPS(ftplib.FTP_TLS):
     """Bambu printers use implicit FTPS on port 990 and require TLS session reuse."""
 
@@ -952,13 +1017,20 @@ class BambuDriver(Driver):
         low = text.lower()
         if "401" in low or "unauthorized" in low:
             return "The printer refused the access code for the camera. Check the access code in Edit printer."
-        if any(k in low for k in ("connection refused", "timed out", "timeout", "no route", "unreachable", "error number -138")):
+        if "tls to camera" in low and any(k in low for k in ("certificate", "handshake", "ssl")):
+            return f"The secure connection to the camera failed. Details: {text[:200]}"
+        if any(k in low for k in ("connection refused", "timed out", "timeout", "no route", "unreachable",
+                                  "error number -138", "connectionrefused", "winerror 10061", "winerror 10060")):
             return ("Can't reach the camera on port 322. On the printer, turn on LAN mode liveview in its network "
                     "settings, and close the camera in Bambu Studio or Bambu Handy if it's open there.")
         if "protocol not found" in low:
             return "This copy of ffmpeg can't open secure (RTSPS) streams. Use the ffmpeg bundled with Printer Hub."
-        last = (lines[-1] if lines else "").replace(urllib.parse.quote(code, safe=""), "****").replace(code, "****")
-        return "The camera stream ended." + (f" ffmpeg said: {last[:220]}" if last else "")
+        generic = ("error opening input", "unknown error occurred")
+        specific = [ln for ln in lines if not any(g in ln.lower() for g in generic)]
+        best = (specific or lines or [""])[0]
+        best = re.sub(r"^\[[^\]]+\]\s*", "", best)  # drop ffmpeg's "[rtsp @ 0x...]" prefix
+        best = best.replace(urllib.parse.quote(code, safe=""), "****").replace(code, "****")
+        return "The camera stream couldn't start." + (f" Details: {best[:220]}" if best else "")
 
     def _rtsp_frames(self):
         ffmpeg = ffmpeg_path()
@@ -966,9 +1038,10 @@ class BambuDriver(Driver):
             raise PrinterError("ffmpeg is needed for the X1/H2 camera, and this copy of Printer Hub "
                                "doesn't include it. Use a build that bundles ffmpeg, or install ffmpeg.")
         code = urllib.parse.quote(self.p["access_code"], safe="")
+        relay = TLSRelay(self.p["ip"], 322)
         proc = subprocess.Popen(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "10000000",
-             "-i", f"rtsps://bblp:{code}@{self.p['ip']}:322/streaming/live/1",
+             "-i", f"rtsp://bblp:{code}@127.0.0.1:{relay.local_port}/streaming/live/1",
              "-an", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "5", "pipe:1"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -1002,12 +1075,15 @@ class BambuDriver(Driver):
             except subprocess.TimeoutExpired:
                 pass
             time.sleep(0.2)  # let the error reader catch the last lines
+            if relay.error:
+                errors.appendleft(f"TLS to camera: {relay.error}")
             message = self._explain_ffmpeg(list(errors))
             print(f"[{self.p['name']}] X1/H2 camera: ffmpeg exited (code {proc.returncode}) after {frames} frames. "
                   + " | ".join(errors).replace(code, "****").replace(self.p["access_code"], "****"), flush=True)
             raise PrinterError(message)
         finally:
             proc.kill()
+            relay.close()
 
     # ---------------------------------------------------------------- files
     def _ftp(self):

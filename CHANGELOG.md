@@ -3,6 +3,12 @@
 Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
 a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
 
+## [1.0.2] - 2026-12-22
+
+### Fixed
+- Bambu X1/H2 camera on Windows: ffmpeg's built-in TLS couldn't complete the secure connection to the camera ("Unknown error occurred"). Printer Hub now makes the secure connection itself, with the same TLS it already uses for status and controls, and hands ffmpeg the plain stream on this computer only.
+- Camera error messages now show ffmpeg's most specific line instead of the generic last one.
+
 ## [1.0.1] - 2026-12-22
 
 ### Fixed
