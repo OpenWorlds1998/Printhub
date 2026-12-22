@@ -579,7 +579,9 @@ class CC2Driver(Driver):
         self.request(CC2_METHODS[action])
 
     def camera_frames(self):
-        if self.client and self.snapshot()["connected"]:
+        if not self.snapshot()["connected"]:
+            raise PrinterError("The printer isn't reachable right now, so its camera can't be shown.")
+        if self.client:
             try:
                 self.request(1042, {"enable": True}, timeout=5)
             except PrinterError:
@@ -743,8 +745,10 @@ class TLSRelay:
     ffmpeg never opens a TLS connection of its own.
     """
 
-    def __init__(self, host, port, log=None):
+    def __init__(self, host, port, log=None, user="bblp", password=""):
         self.host, self.port, self.log = host, port, log or (lambda m: None)
+        self.user, self.password = user, password
+        self.remote = f"rtsps://{host}:{port}".encode()
         self.error = None
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.bind(("127.0.0.1", 0))
@@ -775,6 +779,53 @@ class TLSRelay:
                 head = re.sub(rb"(?im)^(content-length:\s*)\d+", lambda m: m.group(1) + str(len(body)).encode(), head)
                 out = head + sep + body
         return out
+
+    def _fix_digest(self, head):
+        """After rewriting request URIs, recompute an HTTP Digest answer for the new URI."""
+        m = re.search(rb"(?im)^authorization:\s*digest\s+(.*)$", head)
+        if not m:
+            return head
+        fields = dict((k.lower(), v.strip('"')) for k, v in
+                      re.findall(r'(\w+)=("[^"]*"|[^,\s]*)', m.group(1).decode("latin-1")))
+        method = head.split(b" ", 1)[0].decode("latin-1")
+        md5 = lambda t: hashlib.md5(t.encode("latin-1")).hexdigest()  # noqa: E731
+        ha1 = md5(f"{fields.get('username', self.user)}:{fields.get('realm', '')}:{self.password}")
+        ha2 = md5(f"{method}:{fields.get('uri', '')}")
+        if fields.get("qop"):
+            resp = md5(f"{ha1}:{fields.get('nonce', '')}:{fields.get('nc', '')}:{fields.get('cnonce', '')}:{fields['qop']}:{ha2}")
+        else:
+            resp = md5(f"{ha1}:{fields.get('nonce', '')}:{ha2}")
+        line = re.sub(rb'response="?[0-9a-fA-F]*"?', b'response="' + resp.encode() + b'"', m.group(0))
+        return head[:m.start()] + line + head[m.end():]
+
+    def _client_to_server(self, buf, remote):
+        """Forward ffmpeg's requests with the relay address swapped for the camera's own address."""
+        local = self.local
+        while buf:
+            if buf[:1] == b"$":
+                if len(buf) < 4:
+                    return buf
+                size = 4 + int.from_bytes(buf[2:4], "big")
+                if len(buf) < size:
+                    return buf
+                remote.sendall(buf[:size])
+                buf = buf[size:]
+                continue
+            end = buf.find(b"\r\n\r\n")
+            if end < 0:
+                return buf if len(buf) < 65536 else (remote.sendall(buf) or b"")
+            m = re.search(rb"(?im)^content-length:\s*(\d+)", buf[:end])
+            total = end + 4 + (int(m.group(1)) if m else 0)
+            if len(buf) < total:
+                return buf
+            head, body = buf[:end], buf[end + 4:total]
+            head = self._fix_digest(head.replace(local, self.remote))
+            body = body.replace(local, self.remote)
+            if m:
+                head = re.sub(rb"(?im)^(content-length:\s*)\d+", lambda x: x.group(1) + str(len(body)).encode(), head)
+            remote.sendall(head + b"\r\n\r\n" + body)
+            buf = buf[total:]
+        return buf
 
     def _server_to_client(self, buf, client):
         """Forward complete RTSP replies (rewritten) and interleaved RTP frames (as-is)."""
@@ -815,7 +866,7 @@ class TLSRelay:
                 return
             client.settimeout(None)
             remote.settimeout(None)
-            pending = b""
+            pending, outgoing = b"", b""
             while not self._closed.is_set():
                 ready = [remote] if remote.pending() else select.select([client, remote], [], [], 30)[0]
                 for sock in ready:
@@ -828,7 +879,7 @@ class TLSRelay:
                     if sock is remote:
                         pending = self._server_to_client(pending + data, client)
                     else:
-                        remote.sendall(data)
+                        outgoing = self._client_to_server(outgoing + data, remote)
         except (OSError, ssl.SSLError) as e:
             if not self._closed.is_set() and not self.error:
                 self.error = f"{e.__class__.__name__}: {e}"
@@ -1092,7 +1143,8 @@ class BambuDriver(Driver):
                                "doesn't include it. Use a build that bundles ffmpeg, or install ffmpeg.")
         code = urllib.parse.quote(self.p["access_code"], safe="")
         relay = TLSRelay(self.p["ip"], 322,
-                         log=lambda m: print(f"[{self.p['name']}] X1/H2 camera: {m}", flush=True))
+                         log=lambda m: print(f"[{self.p['name']}] X1/H2 camera: {m}", flush=True),
+                         password=self.p["access_code"])
         proc = subprocess.Popen(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "10000000",
              "-tls_verify", "0",

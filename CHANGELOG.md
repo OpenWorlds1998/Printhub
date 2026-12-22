@@ -3,6 +3,12 @@
 Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
 a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
 
+## [1.0.4] - 2026-12-22
+
+### Fixed
+- Bambu X1/H2 camera: "Too many RTSP redirects". The camera redirects any request that isn't addressed to its own rtsps:// address. The relay now rewrites ffmpeg's requests to the camera's own address (and recomputes a Digest password answer for it), so the camera sees exactly what it expects.
+- Centauri Carbon 2: when the printer itself is unreachable, the camera area now says so instead of suggesting the camera is busy.
+
 ## [1.0.3] - 2026-12-22
 
 ### Fixed
