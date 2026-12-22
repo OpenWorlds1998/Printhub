@@ -3,6 +3,12 @@
 Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
 a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
 
+## [1.0.3] - 2026-12-22
+
+### Fixed
+- Bambu X1/H2 camera: the camera's replies can point ffmpeg back to the printer's own secure address, where Windows ffmpeg rejects the self-signed certificate ("Creating security context failed (0x80090325)"). The relay now rewrites those addresses to point at itself and accepts the follow-up connections, so ffmpeg never makes a secure connection itself.
+- The Printer Hub window now logs the camera's replies (status line and redirect address) to help diagnose camera problems.
+
 ## [1.0.2] - 2026-12-22
 
 ### Fixed

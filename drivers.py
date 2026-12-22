@@ -733,28 +733,80 @@ BAMBU_STATES = {
 
 
 class TLSRelay:
-    """A one-connection local relay: plain TCP on 127.0.0.1 <-> TLS to the printer.
+    """Local relay: plain RTSP on 127.0.0.1 <-> TLS to the printer's camera.
 
-    ffmpeg's TLS on Windows can't complete the handshake with Bambu cameras, while
-    Python's TLS (the same one used for status and controls) can. So Printer Hub does
+    ffmpeg on Windows rejects the camera's self-signed certificate, while Python's
+    TLS (the same one used for status and controls) accepts it. So Printer Hub does
     the TLS itself and gives ffmpeg a plain rtsp:// address on this computer only.
+    The camera's replies are rewritten so that any rtsps:// address in them (a
+    redirect, a Content-Base) points back at this relay instead of the printer, so
+    ffmpeg never opens a TLS connection of its own.
     """
 
-    def __init__(self, host, port):
-        self.host, self.port = host, port
+    def __init__(self, host, port, log=None):
+        self.host, self.port, self.log = host, port, log or (lambda m: None)
         self.error = None
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.bind(("127.0.0.1", 0))
-        self.server.listen(1)
-        self.server.settimeout(20)
+        self.server.listen(4)
+        self.server.settimeout(1)
         self.local_port = self.server.getsockname()[1]
+        self.local = f"rtsp://127.0.0.1:{self.local_port}".encode()
         self._closed = threading.Event()
-        threading.Thread(target=self._run, daemon=True).start()
+        threading.Thread(target=self._accept, daemon=True).start()
 
-    def _run(self):
-        client = remote = None
+    def _accept(self):
+        while not self._closed.is_set():
+            try:
+                client, _ = self.server.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(client,), daemon=True).start()
+
+    def _rewrite(self, msg):
+        """Point rtsps:// addresses of the printer back at the relay (headers and SDP)."""
+        host = self.host.encode()
+        out = re.sub(rb"rtsps?://" + re.escape(host) + rb"(:\d+)?", self.local, msg)
+        if out != msg:
+            head, sep, body = out.partition(b"\r\n\r\n")
+            if body:
+                head = re.sub(rb"(?im)^(content-length:\s*)\d+", lambda m: m.group(1) + str(len(body)).encode(), head)
+                out = head + sep + body
+        return out
+
+    def _server_to_client(self, buf, client):
+        """Forward complete RTSP replies (rewritten) and interleaved RTP frames (as-is)."""
+        while buf:
+            if buf[:1] == b"$":
+                if len(buf) < 4:
+                    return buf
+                size = 4 + int.from_bytes(buf[2:4], "big")
+                if len(buf) < size:
+                    return buf
+                client.sendall(buf[:size])
+                buf = buf[size:]
+                continue
+            end = buf.find(b"\r\n\r\n")
+            if end < 0:
+                return buf if len(buf) < 65536 else (client.sendall(buf) or b"")
+            m = re.search(rb"(?im)^content-length:\s*(\d+)", buf[:end])
+            total = end + 4 + (int(m.group(1)) if m else 0)
+            if len(buf) < total:
+                return buf
+            msg = buf[:total]
+            first = msg.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+            notable = [ln.decode("latin-1", "replace") for ln in msg[:end].split(b"\r\n")[1:]
+                       if ln.lower().startswith((b"location", b"content-base", b"www-authenticate"))]
+            self.log(f"camera replied: {first}" + (f" ({'; '.join(notable)})" if notable else ""))
+            client.sendall(self._rewrite(msg))
+            buf = buf[total:]
+        return buf
+
+    def _serve(self, client):
+        remote = None
         try:
-            client, _ = self.server.accept()
             try:
                 raw = socket.create_connection((self.host, self.port), timeout=10)
                 remote = insecure_ctx().wrap_socket(raw, server_hostname=self.host)
@@ -763,11 +815,9 @@ class TLSRelay:
                 return
             client.settimeout(None)
             remote.settimeout(None)
+            pending = b""
             while not self._closed.is_set():
-                if remote.pending():
-                    ready = [remote]
-                else:
-                    ready, _, _ = select.select([client, remote], [], [], 30)
+                ready = [remote] if remote.pending() else select.select([client, remote], [], [], 30)[0]
                 for sock in ready:
                     try:
                         data = sock.recv(65536)
@@ -775,12 +825,15 @@ class TLSRelay:
                         continue
                     if not data:
                         return
-                    (client if sock is remote else remote).sendall(data)
+                    if sock is remote:
+                        pending = self._server_to_client(pending + data, client)
+                    else:
+                        remote.sendall(data)
         except (OSError, ssl.SSLError) as e:
             if not self._closed.is_set() and not self.error:
                 self.error = f"{e.__class__.__name__}: {e}"
         finally:
-            for sock in (client, remote, self.server):
+            for sock in (client, remote):
                 try:
                     if sock:
                         sock.close()
@@ -1038,9 +1091,11 @@ class BambuDriver(Driver):
             raise PrinterError("ffmpeg is needed for the X1/H2 camera, and this copy of Printer Hub "
                                "doesn't include it. Use a build that bundles ffmpeg, or install ffmpeg.")
         code = urllib.parse.quote(self.p["access_code"], safe="")
-        relay = TLSRelay(self.p["ip"], 322)
+        relay = TLSRelay(self.p["ip"], 322,
+                         log=lambda m: print(f"[{self.p['name']}] X1/H2 camera: {m}", flush=True))
         proc = subprocess.Popen(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "10000000",
+             "-tls_verify", "0",
              "-i", f"rtsp://bblp:{code}@127.0.0.1:{relay.local_port}/streaming/live/1",
              "-an", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "5", "pipe:1"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
