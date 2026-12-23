@@ -160,6 +160,11 @@ class CameraFeed:
     IDLE_STOP = 45
     BACKOFF = (10, 20, 40)  # automatic retries after 1, 2, 3 failed starts; after that only on request
 
+    @property
+    def once(self):
+        """Bambu printers: start the camera once per session, keep it running, retry only on request."""
+        return getattr(self.driver, "CAMERA_ONCE", False)
+
     def __init__(self, driver):
         self.driver = driver
         self.lock = threading.Lock()
@@ -176,7 +181,7 @@ class CameraFeed:
         """Seconds until the next automatic start attempt (0 = now, None = only when asked)."""
         if not self.error:
             return 0
-        if self.failures > len(self.BACKOFF):
+        if self.once or self.failures > len(self.BACKOFF):
             return None
         wait = self.BACKOFF[self.failures - 1]
         return max(0, int(wait - (time.monotonic() - self.error_time)))
@@ -192,7 +197,7 @@ class CameraFeed:
         with self.lock:
             self.last_request = time.monotonic()
             if force and self.error and time.monotonic() - self.error_time > 2:
-                self.error, self.failures = None, len(self.BACKOFF)  # Retry button: one attempt now
+                self.error, self.failures = None, 0 if self.once else len(self.BACKOFF)  # Retry: one attempt now
             left_wait = self.retry_in()
             if left_wait is None:
                 raise PrinterError(f"{self.error} Click Retry to try again.")
@@ -222,7 +227,8 @@ class CameraFeed:
                     self.frame, self.frame_time = jpg, time.time()
                     self.failures = 0
                     self.new_frame.notify_all()
-                    if time.monotonic() - self.last_request > self.IDLE_STOP or self.driver._stop.is_set():
+                    idle = not self.once and time.monotonic() - self.last_request > self.IDLE_STOP
+                    if idle or self.driver._stop.is_set():
                         break
             else:
                 raise PrinterError("The camera stream ended.")
@@ -975,6 +981,7 @@ class ImplicitFTPS(ftplib.FTP_TLS):
 
 class BambuDriver(Driver):
     client = None
+    CAMERA_ONCE = True  # see CameraFeed.once
 
     def start(self):
         if not self.p.get("serial"):

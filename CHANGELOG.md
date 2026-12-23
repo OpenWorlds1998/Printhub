@@ -9,7 +9,8 @@ a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change tha
 - Bambu printers could pause mid-print or freeze their screen while Printer Hub was open. Printer Hub was restarting camera streams too often, and each restart costs the printer a full secure handshake:
   - The page stops asking for camera pictures while the window is minimized or hidden, so the stream closes and stays closed until you look again.
   - A camera stream stays open for 45 seconds after the last viewer, so moving between pages doesn't restart it.
-  - After a failed camera start, Printer Hub retries three times (after 10, 20 and 40 seconds) and then stops until you click **Retry**, which now appears in the camera area on the home page cards and the printer page. The card says when the next automatic try is.
+  - Bambu cameras: Printer Hub makes one camera connection per printer each time it starts. A working stream stays connected until Printer Hub closes, so the printer sets up its camera at most once per session. If the connection fails or drops, Printer Hub doesn't try again on its own: click **Retry**, which now appears in the camera area on the home page cards and the printer page.
+  - Centauri Carbon 2 cameras retry three times (after 10, 20 and 40 seconds), then wait for **Retry**.
   - No camera connection is attempted while the printer's own connection is down.
   - Camera type detection now only checks whether port 322 is open; it no longer sends data to port 6000 on X1/H2 printers.
 - Bambu status: a full status refresh is requested at most once every 5 minutes, even if the connection drops and comes back. Reconnects wait longer (5 s up to 2 minutes).
