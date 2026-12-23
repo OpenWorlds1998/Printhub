@@ -158,7 +158,7 @@ class CameraFeed:
     # Bambu printers pause their print when that happens too often. So a stream stays
     # open for a while after the last viewer leaves, and failed starts back off.
     IDLE_STOP = 45
-    BACKOFF = (10, 20, 40, 80, 160, 300)  # seconds to wait after 1, 2, 3 ... failed starts
+    BACKOFF = (10, 20, 40)  # automatic retries after 1, 2, 3 failed starts; after that only on request
 
     def __init__(self, driver):
         self.driver = driver
@@ -173,20 +173,29 @@ class CameraFeed:
         self.new_frame = threading.Condition(self.lock)
 
     def retry_in(self):
-        """Seconds until the next start attempt is allowed (0 = now)."""
+        """Seconds until the next automatic start attempt (0 = now, None = only when asked)."""
         if not self.error:
             return 0
-        wait = self.BACKOFF[min(self.failures, len(self.BACKOFF)) - 1]
+        if self.failures > len(self.BACKOFF):
+            return None
+        wait = self.BACKOFF[self.failures - 1]
         return max(0, int(wait - (time.monotonic() - self.error_time)))
 
     def get(self, after=0.0, wait=8.0, force=False):
         """Return (jpeg, timestamp) newer than `after`, or raise PrinterError."""
         deadline = time.monotonic() + wait
+        st = self.driver.snapshot()
+        if not st.get("connected") and not (self.thread and self.thread.is_alive()):
+            # Leave the camera alone while the printer itself can't be reached.
+            raise PrinterError("Waiting for the printer to connect…" if st.get("state") == "connecting"
+                               else "The printer isn't reachable right now, so its camera can't be shown.")
         with self.lock:
             self.last_request = time.monotonic()
-            if force and self.error and time.monotonic() - self.error_time > 10:
-                self.error_time = 0.0  # "Reconnect camera" button: allow one attempt now
+            if force and self.error and time.monotonic() - self.error_time > 2:
+                self.error, self.failures = None, len(self.BACKOFF)  # Retry button: one attempt now
             left_wait = self.retry_in()
+            if left_wait is None:
+                raise PrinterError(f"{self.error} Click Retry to try again.")
             if left_wait:
                 raise PrinterError(f"{self.error} Trying again in {left_wait} s.")
             if not (self.thread and self.thread.is_alive()):

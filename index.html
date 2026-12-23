@@ -60,10 +60,10 @@
   .card:focus-visible { outline: 2px solid var(--accent); }
   .shot { position: relative; aspect-ratio: 16 / 9; background: #0a0b0e; overflow: hidden; }
   .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .shot .placeholder, .cam-big .placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: .82rem; text-align: center; padding: 1rem; }
+  .shot .placeholder, .cam-big .placeholder { z-index: 1; position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: .82rem; text-align: center; padding: 1rem; }
   .shot .placeholder svg, .cam-big .placeholder svg { width: 28px; height: 28px; display: block; margin: 0 auto .4rem; opacity: .6; }
-  .shot .badge { position: absolute; top: 10px; left: 10px; }
-  .shot .menu-btn { position: absolute; top: 9px; right: 9px; background: rgba(10,11,14,.7); border-color: transparent; }
+  .shot .badge { position: absolute; top: 10px; left: 10px; z-index: 2; }
+  .shot .menu-btn { z-index: 2; position: absolute; top: 9px; right: 9px; background: rgba(10,11,14,.7); border-color: transparent; }
   .badge { display: inline-flex; align-items: center; gap: .35rem; font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: .22rem .55rem; border-radius: 999px; background: rgba(10,11,14,.78); color: var(--muted); border: 1px solid var(--line-2); }
   .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .badge.idle, .badge.finished { color: var(--good); border-color: rgba(34,197,94,.35); }
@@ -103,8 +103,8 @@
   .cam-big { position: relative; aspect-ratio: 16 / 9; background: #0a0b0e; }
   .cam-big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .cam-big:fullscreen img { object-fit: contain; }
-  .cam-big .badge { position: absolute; top: 12px; left: 12px; }
-  .cam-big .cam-tools { position: absolute; right: 12px; bottom: 12px; display: flex; gap: .4rem; }
+  .cam-big .badge { position: absolute; top: 12px; left: 12px; z-index: 2; }
+  .cam-big .cam-tools { z-index: 2; position: absolute; right: 12px; bottom: 12px; display: flex; gap: .4rem; }
   .cam-big .cam-tools .icon-btn { background: rgba(10,11,14,.7); border-color: transparent; }
   .now { display: grid; grid-template-columns: 92px 1fr; gap: 1rem; padding: 1rem; border-top: 1px solid var(--line); }
   .thumb { width: 92px; height: 92px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); display: grid; place-items: center; overflow: hidden; color: var(--faint); }
@@ -327,7 +327,8 @@ const stateLabel = s => s.state === "idle" ? "Ready" : s.detail || (s.state[0].t
 // and closes it when nobody is looking, so open views never pile up.
 function camLoop(id, img, interval, onState) {
   const my = gen;
-  let after = 0, url = null, stopped = false, force = false;
+  let after = 0, url = null, stopped = false, force = false, wake = null;
+  const nap = ms => new Promise(r => { wake = r; setTimeout(r, ms); });
   const alive = () => !stopped && my === gen && img.isConnected;
   (async () => {
     while (alive()) {
@@ -350,11 +351,17 @@ function camLoop(id, img, interval, onState) {
         onState?.(e.name === "TimeoutError" ? "The camera isn't responding." : e.message);
         wait = 5000;
       }
-      await new Promise(r => setTimeout(r, wait));
+      await nap(wait);
     }
     if (url) URL.revokeObjectURL(url);
   })();
-  return { stop() { stopped = true; }, restart() { after = 0; force = true; } };
+  return { stop() { stopped = true; }, restart() { after = 0; force = true; wake?.(); } };
+}
+
+function camError(box, err, cam) {
+  box.innerHTML = `<div>${ICON.cam}<span>${esc(err)}</span><div><button class="btn" data-camretry style="margin-top:.6rem">Retry</button></div></div>`;
+  const b = box.querySelector("[data-camretry]");
+  b.onclick = e => { e.stopPropagation(); b.disabled = true; b.textContent = "Connecting…"; cam?.restart(); };
 }
 
 // ===================================================================== router
@@ -411,10 +418,12 @@ function renderHome() {
     const img = $(".shot img", el), msg = $("[data-cammsg]", el);
     // Stagger the first requests so several cameras don't all connect at once.
     const ph = $(".placeholder", el);
-    setTimeout(() => camLoop(el.dataset.id, img, 1000, err => {
-      ph.classList.toggle("hidden", !err);
-      if (err) { img.classList.add("hidden"); if (msg) msg.textContent = err; }
-    }), i * 600);
+    setTimeout(() => {
+      const cam = camLoop(el.dataset.id, img, 1000, err => {
+        ph.classList.toggle("hidden", !err);
+        if (err) { img.classList.add("hidden"); camError(ph, err, cam); }
+      });
+    }, i * 600);
   });
   updateHome();
 }
@@ -538,7 +547,7 @@ function renderDetail(p) {
   // camera
   const img = $("#camBig > img"), cam = camLoop(p.id, img, 200, err => {
     $("#camMsg").classList.toggle("hidden", !err);
-    if (err) { img.classList.add("hidden"); $("#camMsg").innerHTML = `<div>${ICON.cam}${esc(err)}</div>`; }
+    if (err) { img.classList.add("hidden"); camError($("#camMsg"), err, cam); }
   });
   $("#camRefresh").onclick = () => { cam.restart(); toast("Reconnecting camera…"); };
   $("#camFull").onclick = () => {
