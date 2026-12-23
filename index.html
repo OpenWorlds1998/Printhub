@@ -196,6 +196,7 @@
   .dlg h2 { margin: 0; font-size: 1.1rem; }
   .dlg label { display: grid; gap: .3rem; font-size: .86rem; font-weight: 600; }
   .dlg label small { font-weight: 400; color: var(--muted); }
+  .dlg label.check { display: flex; gap: .5rem; align-items: center; font-weight: 500; }
   .type-pick { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
   .type-pick label { display: flex; align-items: center; gap: .5rem; font-weight: 500; border: 1px solid var(--line-2); border-radius: 8px; padding: .55rem .7rem; cursor: pointer; }
   .type-pick label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
@@ -208,6 +209,13 @@
   .trays { display: flex; gap: .4rem; flex-wrap: wrap; }
   .tray { display: flex; align-items: center; gap: .4rem; padding: .3rem .55rem; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: .8rem; }
   .tray[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .plates { display: flex; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 .6rem; }
+  .plate { display: grid; grid-template-columns: 52px auto; gap: .55rem; align-items: center; text-align: left; padding: .35rem .55rem .35rem .35rem;
+           border-radius: 9px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: .82rem; }
+  .plate img, .plate .noimg { width: 52px; height: 52px; border-radius: 6px; object-fit: contain; background: var(--bg); }
+  .plate[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .plate small { display: block; color: var(--muted); font: 11px var(--mono); }
+  .tray small { color: var(--faint); font: 10px var(--mono); }
   .warn { background: var(--warn-soft); color: #fcd34d; padding: .55rem .7rem; border-radius: 8px; font-size: .84rem; }
   .menu { position: fixed; z-index: 50; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; padding: .3rem; min-width: 170px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
   .menu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: .5rem .7rem; border-radius: 7px; }
@@ -258,9 +266,11 @@
   <div class="dlg">
     <h2>Start print</h2>
     <div class="mono muted" id="printFile" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
+    <div id="plateBody"></div>
     <div id="mapBody"></div>
     <div style="display:grid;gap:.45rem">
       <label class="check" style="color:var(--ink)"><input type="checkbox" id="optLevel" checked> Auto bed leveling before printing</label>
+      <label class="check hidden" style="color:var(--ink)" id="optFlowRow"><input type="checkbox" id="optFlow"> Flow dynamics calibration</label>
       <label class="check" style="color:var(--ink)"><input type="checkbox" id="optLapse"> Record a timelapse</label>
     </div>
     <p class="error" id="printError"></p>
@@ -525,9 +535,9 @@ function renderDetail(p) {
           <p class="msg hidden" id="ctlErr" style="margin:.7rem 0 0"></p>
         </div>
       </section>
-      ${cc2 ? `
+      ${true ? `
       <section class="panel">
-        <div class="panel-head"><h2>Canvas</h2><div class="spacer"></div><span class="sub" id="refillTxt"></span>
+        <div class="panel-head"><h2>${cc2 ? "Canvas" : "AMS"}</h2><div class="spacer"></div><span class="sub" id="refillTxt"></span>
           <button class="icon-btn" id="canvasRefresh" title="Refresh">${ICON.refresh}</button></div>
         <div class="panel-body"><div class="slots" id="slots"><span class="muted">Loading…</span></div></div>
       </section>` : ""}
@@ -576,7 +586,8 @@ function renderDetail(p) {
     loadFiles();
   });
   loadFiles();
-  if (cc2) { $("#canvasRefresh").onclick = loadCanvas; loadCanvas(); setupMesh(p); }
+  $("#canvasRefresh").onclick = loadCanvas; loadCanvas();
+  if (cc2) setupMesh(p);
   updateDetail();
 }
 
@@ -642,14 +653,13 @@ async function loadCanvas() {
   try {
     const c = await api("GET", `/api/printers/${det.id}/canvas`);
     det.canvas = c;
-    $("#refillTxt").textContent = `auto refill ${c.auto_refill ? "on" : "off"}`;
+    $("#refillTxt").textContent = c.auto_refill == null ? "" : `auto refill ${c.auto_refill ? "on" : "off"}`;
     const units = c.units.filter(u => u.connected);
-    if (!units.length) { box.innerHTML = `<span class="muted">No CANVAS connected.</span>`; return; }
-    const letters = "ABCDEFGH";
+    if (!units.length) { box.innerHTML = `<span class="muted">No ${det.cc2 ? "CANVAS" : "AMS"} connected.</span>`; return; }
     box.innerHTML = units.flatMap(u => u.trays.map(t => `
-      <div class="slot ${t.loaded ? "" : "empty"}" title="${esc([t.brand, t.name].filter(Boolean).join(" "))}">
+      <div class="slot ${t.loaded ? "" : "empty"}" title="${esc([t.brand, t.name, t.nozzle ? t.nozzle + " nozzle" : ""].filter(Boolean).join(" · "))}">
         <div class="swatch-bar" style="${t.loaded ? `background:${color(t.color)}` : ""}"></div>
-        <b>${letters[u.canvas_id] || "?"}${t.tray_id + 1}</b><span>${t.loaded ? esc(t.type || t.name || "Loaded") : "Empty"}</span></div>`)).join("");
+        <b>${esc(t.label || "?")}${t.nozzle ? ` <small class="muted">${t.nozzle[0].toUpperCase()}</small>` : ""}</b><span>${t.loaded ? esc(t.type || t.name || "Loaded") : "Empty"}</span></div>`)).join("");
   } catch (e) { box.innerHTML = `<span class="msg">${esc(e.message)}</span>`; }
 }
 
@@ -695,7 +705,7 @@ async function loadFiles() {
         <div style="min-width:0"><div class="fname" title="${esc(f.name)}">${esc(f.name)}</div>
           <div class="fmeta">${(f.colors || []).length ? `<span class="dots">${f.colors.map(c => `<i class="dot-c" style="background:${color(c.color)}"></i>`).join("")}</span>` : ""}
             <span>${[fmtSize(f.size), f.print_time ? fmtDur(f.print_time / 60) : "", fmtDate(f.time)].filter(Boolean).join(" · ")}</span></div></div>
-        <div class="fact">${det.cc2 ? `<button class="btn primary" data-fact="print">Print</button>` : ""}
+        <div class="fact">${det.cc2 || /\.3mf$/i.test(f.name) ? `<button class="btn primary" data-fact="print">Print</button>` : ""}
           <button class="btn" data-fact="delete" title="Delete">${ICON.trash}</button></div>
       </div>`).join("") + (det.cc2 ? "" : `<div class="note">Shows .3mf and .gcode files in the top folder of the printer's storage.</div>`);
   } catch (e) { if (det.id === id) box.innerHTML = `<div class="note msg">Couldn't load the files: ${esc(e.message)}</div>`; }
@@ -717,44 +727,82 @@ function bestTray(tool, trays, used) {
   const rgb = h => { const c = color(h).slice(1); return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); };
   const dist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
   const same = t => (t.type || "").toUpperCase() === (tool.name || "").toUpperCase();
-  return trays.map(t => ({ t, s: dist(t.color, tool.color) + (same(t) ? 0 : 400) + (used.has(t.key) ? 60 : 0) }))
+  // On dual-nozzle printers a filament must come from an AMS that feeds the nozzle it was sliced for.
+  const wrongNozzle = t => tool.nozzle && t.nozzle && tool.nozzle !== t.nozzle;
+  return trays.map(t => ({ t, s: dist(t.color, tool.color) + (same(t) ? 0 : 400) + (used.has(t.key) ? 60 : 0) + (wrongNozzle(t) ? 5000 : 0) }))
     .sort((a, b) => a.s - b.s)[0]?.t;
 }
 async function openPrint(p, file, storage) {
-  printCtx = { p, file, storage, map: {} };
-  $("#printFile").textContent = file.name; $("#printError").textContent = "";
-  $("#mapBody").innerHTML = `<div class="muted">Reading the file and CANVAS…</div>`;
+  const bambu = p.type === "bambu", src = bambu ? "AMS" : "CANVAS";
+  printCtx = { p, file, storage, map: {}, bambu, src, plates: [], plate: null, tools: [], trays: [] };
+  $("#printFile").textContent = file.name; $("#printError").textContent = ""; $("#plateBody").innerHTML = "";
+  $("#optFlowRow").classList.toggle("hidden", !bambu);
+  $("#mapBody").innerHTML = `<div class="muted">${bambu ? "Reading the file from the printer… (large files take a few seconds)" : `Reading the file and ${src}…`}</div>`;
   $("#startBtn").disabled = true; $("#printDlg").showModal();
   try {
-    let tools = file.colors || [];
-    if (!tools.length) try { tools = (await api("GET", `/api/printers/${p.id}/files/${encodeURIComponent(file.name)}?storage=${storage}`)).colors || []; } catch {}
     const canvas = await api("GET", `/api/printers/${p.id}/canvas`).catch(() => ({ units: [] }));
-    const trays = canvas.units.filter(u => u.connected).flatMap(u => u.trays).filter(t => t.loaded).map(t => ({ ...t, key: `${t.canvas_id}:${t.tray_id}` }));
-    Object.assign(printCtx, { tools, trays });
-    if (!trays.length) $("#mapBody").innerHTML = `<div class="warn">No CANVAS with loaded filament found. The print will use the filament in the toolhead.</div>`;
-    else if (!tools.length) $("#mapBody").innerHTML = `<div class="warn">This file doesn't list its filaments, so the printer will choose the slot.</div>`;
-    else { const used = new Set();
-      tools.sort((a, b) => a.t - b.t).forEach(tool => { const t = bestTray(tool, trays, used); if (t) { printCtx.map[tool.t] = t.key; used.add(t.key); } });
-      renderMap(); }
-    $("#startBtn").disabled = false;
+    printCtx.trays = canvas.units.filter(u => u.connected).flatMap(u => u.trays).filter(t => t.loaded)
+      .map(t => ({ ...t, key: `${t.canvas_id}:${t.tray_id}` }));
+    if (bambu) {
+      const d = await api("GET", `/api/printers/${p.id}/files/${encodeURIComponent(file.name)}?storage=${storage}`, null, 180000);
+      printCtx.plates = d.plates;
+      choosePlate(d.plates[0].index);
+    } else {
+      let tools = file.colors || [];
+      if (!tools.length) try { tools = (await api("GET", `/api/printers/${p.id}/files/${encodeURIComponent(file.name)}?storage=${storage}`)).colors || []; } catch {}
+      printCtx.tools = tools; autoMap(); renderMap();
+    }
   } catch (e) { $("#mapBody").innerHTML = `<div class="msg">${esc(e.message)}</div>`; }
 }
+function choosePlate(index) {
+  const c = printCtx, plate = c.plates.find(x => x.index === index);
+  c.plate = index; c.tools = plate.filaments; c.map = {};
+  $("#plateBody").innerHTML = c.plates.length > 1 || plate.thumb ? `<div class="plates">${c.plates.map(x => `
+    <button class="plate" data-plate="${x.index}" aria-pressed="${x.index === index}">
+      ${x.thumb ? `<img alt="" src="/api/printers/${c.p.id}/thumb?name=${encodeURIComponent(c.file.name)}&plate=${x.index}">` : `<span class="noimg"></span>`}
+      <span><b>Plate ${x.index}</b>${x.name ? " · " + esc(x.name) : ""}
+      <small>${[x.prediction_s ? fmtDur(x.prediction_s / 60) : "", x.weight_g ? Math.round(x.weight_g) + " g" : "", x.filaments.length + " filament" + (x.filaments.length === 1 ? "" : "s")].filter(Boolean).join(" · ")}</small></span>
+    </button>`).join("")}</div>` : "";
+  autoMap(); renderMap();
+}
+function autoMap() {
+  const c = printCtx, used = new Set();
+  [...c.tools].sort((a, b) => a.t - b.t).forEach(tool => { const t = bestTray(tool, c.trays, used); if (t) { c.map[tool.t] = t.key; used.add(t.key); } });
+}
 function renderMap() {
-  const { tools, trays, map } = printCtx, letters = "ABCDEFGH";
-  $("#mapBody").innerHTML = `<div class="muted" style="font-size:.84rem;margin-bottom:.3rem">Choose the CANVAS slot for each filament. Suggested matches are pre-selected.</div>` +
-    tools.map(tool => `<div class="maprow"><div class="tool"><i class="dot-c" style="width:14px;height:14px;background:${color(tool.color)}"></i>T${tool.t + 1} ${esc(tool.name)}</div>
-      <div class="trays">${trays.map(t => `<button class="tray" data-tool="${tool.t}" data-key="${t.key}" aria-pressed="${map[tool.t] === t.key}">
-        <i class="dot-c" style="width:14px;height:14px;background:${color(t.color)}"></i>${letters[t.canvas_id] || ""}${t.tray_id + 1} <span class="muted">${esc(t.type)}</span></button>`).join("")}</div></div>`).join("") +
+  const { tools, trays, map, bambu, src } = printCtx;
+  $("#startBtn").disabled = false;
+  if (!trays.length) {
+    $("#mapBody").innerHTML = bambu
+      ? `<div class="warn">No loaded AMS slot or external spool found. Load filament on the printer, then open this dialog again.</div>`
+      : `<div class="warn">No CANVAS with loaded filament found. The print will use the filament in the toolhead.</div>`;
+    $("#startBtn").disabled = bambu; return;
+  }
+  if (!tools.length) {
+    $("#mapBody").innerHTML = `<div class="warn">This file doesn't list its filaments, so the printer will choose the slot.</div>`; return;
+  }
+  const nozzleNote = trays.some(t => t.nozzle);
+  $("#mapBody").innerHTML = `<div class="muted" style="font-size:.84rem;margin-bottom:.3rem">Choose the ${src} slot for each filament. Suggested matches are pre-selected.</div>` +
+    tools.map(tool => `<div class="maprow"><div class="tool"><i class="dot-c" style="width:14px;height:14px;background:${color(tool.color)}"></i>
+        <span>${bambu ? "F" : "T"}${tool.t + 1} ${esc(tool.name)}${tool.used_g || (tool.nozzle && nozzleNote) ? `<br><small class="muted mono" style="font-weight:400">${[tool.used_g ? tool.used_g.toFixed(1) + " g" : "", tool.nozzle && nozzleNote ? tool.nozzle + " nozzle" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></div>
+      <div class="trays">${trays.map(t => `<button class="tray" data-tool="${tool.t}" data-key="${t.key}" aria-pressed="${map[tool.t] === t.key}" title="${esc([t.brand, t.name, t.nozzle ? t.nozzle + " nozzle" : ""].filter(Boolean).join(" · "))}">
+        <i class="dot-c" style="width:14px;height:14px;background:${color(t.color)}"></i>${esc(t.label || "")} <span class="muted">${esc(t.type)}</span>${t.nozzle ? ` <small>${t.nozzle[0].toUpperCase()}</small>` : ""}</button>`).join("")}</div></div>`).join("") +
+    (nozzleNote ? `<div class="note" style="padding:.4rem 0 0">L / R: which nozzle that AMS or spool feeds.</div>` : "") +
+    tools.filter(tool => { const t = trays.find(x => x.key === map[tool.t]); return t && tool.nozzle && t.nozzle && tool.nozzle !== t.nozzle; })
+      .map(tool => `<div class="warn" style="margin-top:.6rem">F${tool.t + 1} was sliced for the ${tool.nozzle} nozzle, but the chosen slot feeds the ${trays.find(x => x.key === map[tool.t]).nozzle} nozzle. The printer may refuse or pause. Pick a slot marked ${tool.nozzle[0].toUpperCase()}.</div>`).join("") +
     (tools.some(tool => trays.find(t => t.key === map[tool.t] && (t.type || "").toUpperCase() !== (tool.name || "").toUpperCase()))
       ? `<div class="warn" style="margin-top:.6rem">A chosen slot holds a different material than the file expects. Double-check before printing.</div>` : "");
 }
+$("#plateBody").addEventListener("click", e => { const b = e.target.closest(".plate"); if (b) choosePlate(Number(b.dataset.plate)); });
 $("#mapBody").addEventListener("click", e => { const b = e.target.closest(".tray"); if (b) { printCtx.map[b.dataset.tool] = b.dataset.key; renderMap(); } });
 $("#startBtn").onclick = async () => {
-  const { p, file, storage, tools = [], trays = [], map } = printCtx;
-  const slot_map = trays.length && tools.length ? tools.map(tool => { const [canvas_id, tray_id] = map[tool.t].split(":").map(Number); return { t: tool.t, canvas_id, tray_id }; }) : [];
+  const { p, file, storage, tools = [], trays = [], map, plate, bambu } = printCtx;
+  if (bambu && tools.some(t => !map[t.t])) return $("#printError").textContent = "Choose a slot for every filament.";
+  const slot_map = trays.length && tools.length ? tools.filter(t => map[t.t]).map(tool => { const [canvas_id, tray_id] = map[tool.t].split(":").map(Number); return { t: tool.t, canvas_id, tray_id }; }) : [];
   $("#startBtn").disabled = true;
-  try { await api("POST", `/api/printers/${p.id}/print`, { file: file.name, storage, slot_map, leveling: $("#optLevel").checked, timelapse: $("#optLapse").checked });
-        $("#printDlg").close(); toast(`Starting ${file.name}`); }
+  try { await api("POST", `/api/printers/${p.id}/print`, { file: file.name, storage, slot_map, plate: plate || 1,
+          leveling: $("#optLevel").checked, timelapse: $("#optLapse").checked, flow_cali: $("#optFlow").checked });
+        $("#printDlg").close(); toast(`Starting ${file.name}${bambu && printCtx.plates.length > 1 ? ` (plate ${plate})` : ""}`); }
   catch (ex) { $("#printError").textContent = ex.message; $("#startBtn").disabled = false; }
 };
 

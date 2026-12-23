@@ -13,7 +13,7 @@ A local web app for your Elegoo Centauri Carbon 2 and Bambu Lab printers. It run
 | Set nozzle/bed temperature, heaters off | ✅ | ✅ |
 | Overhead light, print speed mode | ✅ | ✅ (speed during prints only) |
 | Upload (drag and drop) and delete files | ✅ (.gcode; also lists a USB drive) | ✅ (.3mf, .gcode on the SD card) |
-| Start a print with CANVAS slot mapping | ✅ | – |
+| Start a print with filament mapping | ✅ (CANVAS) | ✅ (AMS, sliced .3mf files) |
 | Bed mesh capture, history and compare | ✅ | – |
 
 ## Before you start

@@ -3,6 +3,20 @@
 Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
 a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
 
+## [1.2.0] - 2026-12-23
+
+### Added
+- Start prints on Bambu Lab printers from sliced `.3mf` files on the printer (exported from Bambu Studio with File › Export › Export plate sliced file):
+  - Pick the plate, with its picture, print time, weight and filament count.
+  - Map each filament in the plate to an AMS slot, AMS HT or external spool. Suggestions match material and color, and on dual-nozzle printers (H2D) only slots on the nozzle each filament was sliced for. Choosing a slot on the other nozzle shows a warning.
+  - Options: auto bed leveling, flow dynamics calibration, timelapse.
+  - The print command follows Bambu Studio: `project_file` with `ams_mapping` and `ams_mapping2`; the file address is `file:///sdcard/…` on X1, P1 and A1 printers and `ftp:///…` on newer ones.
+- AMS panel on Bambu printer pages: each slot's material and color, and on the H2D which nozzle each AMS feeds.
+- Bambu printers report their model and firmware version on the printer page.
+
+### Fixed
+- H2 series: chamber temperature (and the bed and nozzle temperatures on firmware that only reports them in the newer format) now show instead of "–".
+
 ## [1.1.1] - 2026-12-23
 
 ### Fixed

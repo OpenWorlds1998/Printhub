@@ -12,6 +12,7 @@ BambuDriver - Bambu Lab LAN mode. MQTT over TLS on 8883 (user "bblp"), camera
               the SD card over implicit FTPS (port 990).
 """
 import base64
+import bambu_print
 import collections
 import ftplib
 import hashlib
@@ -28,6 +29,8 @@ import ssl
 import struct
 import subprocess
 import threading
+import zipfile
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -314,8 +317,17 @@ class Driver:
     def delete_file(self, name, storage="local"):
         raise PrinterError("Not supported for this printer.")
 
-    def thumbnail(self, name, storage="local"):
+    def thumbnail(self, name, storage="local", plate=1):
         raise PrinterError("No thumbnail for this printer.")
+
+    def file_detail(self, name, storage="local"):
+        raise PrinterError("Not supported for this printer.")
+
+    def canvas(self):
+        raise PrinterError("Not supported for this printer.")
+
+    def start_print(self, name, slot_map, **options):
+        raise PrinterError("Starting prints isn't supported for this printer.")
 
     def set_temperature(self, nozzle=None, bed=None):
         raise PrinterError("Not supported for this printer.")
@@ -715,7 +727,7 @@ class CC2Driver(Driver):
         self.request(1047, {"storage_media": _storage(storage), "file_path": [name]})
         self._thumbs.pop((storage, name), None)
 
-    def thumbnail(self, name, storage="local"):
+    def thumbnail(self, name, storage="local", plate=1):
         key = (_storage(storage), name)
         if key not in self._thumbs:
             self._require_connected()
@@ -743,6 +755,7 @@ class CC2Driver(Driver):
         for unit in info.get("canvas_list") or []:
             trays = [{
                 "canvas_id": unit.get("canvas_id", 0), "tray_id": t.get("tray_id"),
+                "label": f"{'ABCDEFGH'[unit.get('canvas_id', 0) % 8]}{(t.get('tray_id') or 0) + 1}",
                 "type": t.get("filament_type") or "", "name": t.get("filament_name") or "",
                 "brand": t.get("brand") or "", "color": t.get("filament_color") or "",
                 "loaded": t.get("status") in (1, 2),
@@ -751,7 +764,7 @@ class CC2Driver(Driver):
                           "connected": bool(unit.get("connected")), "trays": trays})
         return {"units": units, "auto_refill": bool(info.get("auto_refill"))}
 
-    def start_print(self, name, slot_map, leveling=True, timelapse=False, storage="local"):
+    def start_print(self, name, slot_map, leveling=True, timelapse=False, storage="local", **_):
         self._require_connected()
         if self.snapshot()["state"] not in ("idle", "finished", "stopped"):
             raise PrinterError("The printer is busy. Wait until it's idle to start a print.")
@@ -981,6 +994,10 @@ class ImplicitFTPS(ftplib.FTP_TLS):
 
 class BambuDriver(Driver):
     client = None
+
+    def __init__(self, printer):
+        super().__init__(printer)
+        self._files = {}  # name -> (local copy, size) of .3mf files read for printing
     CAMERA_ONCE = True  # see CameraFeed.once
 
     def start(self):
@@ -1029,6 +1046,8 @@ class BambuDriver(Driver):
             return
         self._set(connected=True, error=None)
         client.subscribe(f"device/{self.p['serial']}/report")
+        if not getattr(self, "_model", None):
+            client.publish(self._req_topic, json.dumps({"info": {"sequence_id": "0", "command": "get_version"}}))
         # A full status dump is heavy for the printer: at most once every 5 minutes (Bambu's guidance).
         if time.monotonic() - getattr(self, "_last_pushall", -1e9) > 300:
             self._last_pushall = time.monotonic()
@@ -1040,7 +1059,14 @@ class BambuDriver(Driver):
 
     def _on_message(self, client, userdata, msg):
         try:
-            self.handle_report(json.loads(msg.payload))
+            data = json.loads(msg.payload)
+            info = data.get("info")
+            if isinstance(info, dict) and info.get("command") == "get_version":
+                ota = next((m for m in info.get("module") or [] if isinstance(m, dict) and m.get("name") == "ota"), {})
+                self._model = (ota.get("product_name") or "").strip() or None
+                self._firmware = ota.get("sw_ver") or None
+                self._set(model=self._model or "Bambu Lab", firmware=self._firmware)
+            self.handle_report(data)
         except (ValueError, UnicodeDecodeError, AttributeError):
             pass
 
@@ -1048,8 +1074,25 @@ class BambuDriver(Driver):
         pr = data.get("print")
         if not isinstance(pr, dict):
             return
+        ams = pr.pop("ams", None)
+        device = pr.pop("device", None)
         self.raw.update(pr)  # P1/A1 send partial updates; merge them
+        if isinstance(device, dict):
+            deep_merge(self.raw.setdefault("device", {}), device)
+        if ams is not None:
+            self.raw["ams"] = bambu_print.merge_ams(self.raw.get("ams"), ams)
         r = self.raw
+        dev = r.get("device") if isinstance(r.get("device"), dict) else {}
+
+        def packed(section):  # H2 series: low 16 bits = current, high 16 bits = target
+            v = ((dev.get(section) or {}).get("info") or {}).get("temp") if isinstance(dev.get(section), dict) else None
+            return (v & 0xFFFF, (v >> 16) & 0xFFFF) if isinstance(v, int) else (None, None)
+        ext_info = ((dev.get("extruder") or {}).get("info") or []) if isinstance(dev.get("extruder"), dict) else []
+        self._dual_nozzle = len(ext_info) > 1
+        bed_now, bed_tgt = packed("bed")
+        ch_now, _ = packed("ctc")
+        noz = next((e.get("temp") for e in ext_info if isinstance(e, dict) and e.get("id") == 0
+                    and isinstance(e.get("temp"), int)), None)
         state = BAMBU_STATES.get(str(r.get("gcode_state", "")).upper(), "idle")
         active = state in ("printing", "paused", "preparing")
         self._set(
@@ -1059,16 +1102,19 @@ class BambuDriver(Driver):
             layer=r.get("layer_num") if active else None,
             total_layers=r.get("total_layer_num") if active else None,
             file=(r.get("subtask_name") or r.get("gcode_file") or None) if active else None,
-            nozzle=_num(r.get("nozzle_temper")), nozzle_target=_num(r.get("nozzle_target_temper")),
-            bed=_num(r.get("bed_temper")), bed_target=_num(r.get("bed_target_temper")),
-            chamber=_num(r.get("chamber_temper")),
+            nozzle=_num(r.get("nozzle_temper")) if noz is None or not self._dual_nozzle else noz & 0xFFFF,
+            nozzle_target=_num(r.get("nozzle_target_temper")) if noz is None or not self._dual_nozzle else (noz >> 16) & 0xFFFF,
+            bed=_num(r.get("bed_temper")) if bed_now is None else bed_now,
+            bed_target=_num(r.get("bed_target_temper")) if bed_tgt is None else bed_tgt,
+            chamber=_num(r.get("chamber_temper")) if ch_now is None else ch_now,
             speed_mode=(int(r["spd_lvl"]) - 1 if str(r.get("spd_lvl", "")).isdigit()
                         and 1 <= int(r["spd_lvl"]) <= 4 else None),
             light=next((ln.get("mode") == "on" for ln in r.get("lights_report") or []
                         if isinstance(ln, dict) and ln.get("node") == "chamber_light"), None),
             part_fan=(round(int(r["cooling_fan_speed"]) / 15 * 100)
                       if str(r.get("cooling_fan_speed", "")).isdigit() else None),
-            serial=self.p.get("serial"), model="Bambu Lab",
+            serial=self.p.get("serial"), model=getattr(self, "_model", None) or "Bambu Lab",
+            firmware=getattr(self, "_firmware", None),
         )
 
     def _publish(self, payload):
@@ -1302,6 +1348,87 @@ class BambuDriver(Driver):
             raise PrinterError(f"Delete failed: {e}") from e
         finally:
             ftp.close()
+        self._files.pop(name, None)
+
+    # ------------------------------------------------------- AMS + start print
+    def canvas(self):
+        """AMS units, trays and external spools (same shape as the CC2's CANVAS)."""
+        self._require_connected()
+        return bambu_print.ams_overview(self.raw, getattr(self, "_dual_nozzle", False))
+
+    def _local_copy(self, name):
+        """Copy a .3mf from the printer once (kept while its size stays the same) to read it."""
+        if not name.lower().endswith(".3mf"):
+            raise PrinterError("Only sliced .3mf files can be started from Printer Hub.")
+        cache_dir = Path(tempfile.gettempdir()) / "printerhub-cache" / re.sub(r"\W", "_", self.p["serial"])
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        ftp = self._ftp()
+        try:
+            try:
+                ftp.voidcmd("TYPE I")
+                size = ftp.size(f"/{name}")
+            except ftplib.Error:
+                size = None
+            cached = self._files.get(name)
+            if cached and cached[1] == size and Path(cached[0]).exists():
+                return cached[0]
+            if size and size > 1_000_000_000:
+                raise PrinterError("That file is too large to read here.")
+            path = cache_dir / (hashlib.md5(name.encode()).hexdigest() + ".3mf")
+            with open(path, "wb") as fh:
+                ftp.retrbinary(f"RETR /{name}", fh.write)
+            self._files[name] = (str(path), size)
+            return str(path)
+        except ftplib.Error as e:
+            raise PrinterError(f"Couldn't read the file from the printer: {e}") from e
+        finally:
+            ftp.close()
+
+    def file_detail(self, name, storage="local"):
+        path = self._local_copy(name)
+        try:
+            plates = bambu_print.read_3mf(path)
+        except ValueError as e:
+            raise PrinterError(str(e)) from e
+        except (OSError, zipfile.BadZipFile) as e:
+            raise PrinterError("That file couldn't be read as a .3mf project.") from e
+        return {"name": name, "plates": plates, "colors": plates[0]["filaments"]}
+
+    def thumbnail(self, name, storage="local", plate=1):
+        cached = self._files.get(name)
+        if not cached:
+            raise PrinterError("Open the file's print dialog first.")
+        try:
+            return bambu_print.read_plate_image(cached[0], plate)
+        except (KeyError, OSError, zipfile.BadZipFile) as e:
+            raise PrinterError("This plate has no picture.") from e
+
+    def start_print(self, name, slot_map, leveling=True, timelapse=False, storage="local",
+                    plate=1, flow_cali=False):
+        self._require_connected()
+        if self.snapshot()["state"] not in ("idle", "finished", "failed", "stopped"):
+            raise PrinterError("The printer is busy. Wait until it's idle to start a print.")
+        detail = self.file_detail(name)
+        chosen = next((p for p in detail["plates"] if p["index"] == int(plate)), None)
+        if not chosen:
+            raise PrinterError("That plate isn't in the file.")
+        needed = {f["t"] for f in chosen["filaments"]}
+        loaded = {(t["canvas_id"], t["tray_id"]) for u in self.canvas()["units"] for t in u["trays"] if t["loaded"]}
+        mapping = {}
+        for m in slot_map or []:
+            key = (int(m["canvas_id"]), int(m["tray_id"]))
+            if key not in loaded:
+                raise PrinterError("One of the chosen slots has no filament loaded.")
+            mapping[int(m["t"])] = key
+        missing = needed - set(mapping)
+        if missing:
+            raise PrinterError("Choose a slot for every filament the plate uses.")
+        count = max([f["t"] for f in chosen["filaments"]] + list(mapping) + [0]) + 1
+        cmd = bambu_print.project_file_command(
+            name, chosen["index"], mapping, count, model=getattr(self, "_model", "") or "",
+            serial=self.p.get("serial", ""), leveling=leveling, flow_cali=flow_cali, timelapse=timelapse)
+        print(f"[{self.p['name']}] start print: {json.dumps(cmd)}", flush=True)
+        self._publish(cmd)
 
 
 # =================================================================== Manager

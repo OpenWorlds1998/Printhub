@@ -190,9 +190,9 @@ class Handler(BaseHTTPRequestHandler):
             if what == "files" and len(parts) == 4:
                 return self._json(200, d.list_files(storage))
             if what == "files" and len(parts) == 5:
-                return self._json(200, self._cc2(d).file_detail(parts[4], storage))
+                return self._json(200, d.file_detail(parts[4], storage))
             if what == "thumb":
-                img = d.thumbnail((q.get("name") or [""])[0], storage)
+                img = d.thumbnail((q.get("name") or [""])[0], storage, int((q.get("plate") or ["1"])[0] or 1))
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png" if img[:4] == b"\x89PNG" else "image/jpeg")
                 self.send_header("Content-Length", str(len(img)))
@@ -201,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(img)
                 return
             if what == "canvas":
-                return self._json(200, self._cc2(d).canvas())
+                return self._json(200, d.canvas())
             if what == "mesh":
                 return self._get_mesh(d, parts[4:], q)
         raise LookupError("Not found")
@@ -230,10 +230,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True})
             if what == "print":
                 b = self._body()
-                self._cc2(d).start_print(str(b.get("file", "")), b.get("slot_map") or [],
-                                         leveling=b.get("leveling", True),
-                                         timelapse=b.get("timelapse", False),
-                                         storage=str(b.get("storage") or "local"))
+                d.start_print(str(b.get("file", "")), b.get("slot_map") or [],
+                              leveling=bool(b.get("leveling", True)), timelapse=bool(b.get("timelapse", False)),
+                              storage=str(b.get("storage") or "local"), plate=int(b.get("plate") or 1),
+                              flow_cali=bool(b.get("flow_cali", False)))
                 return self._json(200, {"ok": True})
             if what == "control":
                 b = self._body()
