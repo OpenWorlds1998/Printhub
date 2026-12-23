@@ -1200,7 +1200,7 @@ class BambuDriver(Driver):
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "10000000",
              "-tls_verify", "0",
              "-i", f"rtsp://bblp:{code}@127.0.0.1:{relay.local_port}/streaming/live/1",
-             "-an", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "5", "pipe:1"],
+             "-an", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-r", "2", "pipe:1"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         FFMPEG_PROCS.add(proc)
