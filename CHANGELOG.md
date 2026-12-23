@@ -3,6 +3,17 @@
 Printer Hub uses version numbers of the form MAJOR.MINOR.PATCH:
 a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change that breaks something existing raises MAJOR (2.0.0).
 
+## [1.1.1] - 2026-12-23
+
+### Fixed
+- Bambu printers could pause mid-print or freeze their screen while Printer Hub was open. Printer Hub was restarting camera streams too often, and each restart costs the printer a full secure handshake:
+  - The page stops asking for camera pictures while the window is minimized or hidden, so the stream closes and stays closed until you look again.
+  - A camera stream stays open for 45 seconds after the last viewer, so moving between pages doesn't restart it.
+  - After a failed camera start, retries wait 10 s, 20 s, 40 s and so on up to 5 minutes, instead of every 5 seconds. The card says when the next try is. **Reconnect camera** tries once at once.
+  - Camera type detection now only checks whether port 322 is open; it no longer sends data to port 6000 on X1/H2 printers.
+- Bambu status: a full status refresh is requested at most once every 5 minutes, even if the connection drops and comes back. Reconnects wait longer (5 s up to 2 minutes).
+- Home page camera previews start one after another, spread out, instead of all at once.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

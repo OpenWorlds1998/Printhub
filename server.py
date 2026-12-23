@@ -177,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
             d, what = self._driver(parts[2]), parts[3]
             if what == "camera.jpg":
                 after = float((q.get("after") or ["0"])[0] or 0)
-                jpg, ts = d.feed.get(after=after)
+                jpg, ts = d.feed.get(after=after, force=(q.get("force") or [""])[0] == "1")
                 self.send_response(200)
                 self.send_header("Content-Type", "image/jpeg")
                 self.send_header("Content-Length", str(len(jpg)))

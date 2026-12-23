@@ -154,8 +154,11 @@ class CameraFeed:
     The reader stops on its own once nobody has asked for a frame for a while,
     so a closed tab or a hidden camera never leaves a connection open.
     """
-    IDLE_STOP = 15
-    RETRY_AFTER_ERROR = 5
+    # Each start of a camera stream costs the printer a full TLS + RTSP handshake, and
+    # Bambu printers pause their print when that happens too often. So a stream stays
+    # open for a while after the last viewer leaves, and failed starts back off.
+    IDLE_STOP = 45
+    BACKOFF = (10, 20, 40, 80, 160, 300)  # seconds to wait after 1, 2, 3 ... failed starts
 
     def __init__(self, driver):
         self.driver = driver
@@ -164,17 +167,28 @@ class CameraFeed:
         self.frame_time = 0.0
         self.error = None
         self.error_time = 0.0
+        self.failures = 0
         self.last_request = 0.0
         self.thread = None
         self.new_frame = threading.Condition(self.lock)
 
-    def get(self, after=0.0, wait=8.0):
+    def retry_in(self):
+        """Seconds until the next start attempt is allowed (0 = now)."""
+        if not self.error:
+            return 0
+        wait = self.BACKOFF[min(self.failures, len(self.BACKOFF)) - 1]
+        return max(0, int(wait - (time.monotonic() - self.error_time)))
+
+    def get(self, after=0.0, wait=8.0, force=False):
         """Return (jpeg, timestamp) newer than `after`, or raise PrinterError."""
         deadline = time.monotonic() + wait
         with self.lock:
             self.last_request = time.monotonic()
-            if self.error and time.monotonic() - self.error_time < self.RETRY_AFTER_ERROR:
-                raise PrinterError(self.error)
+            if force and self.error and time.monotonic() - self.error_time > 10:
+                self.error_time = 0.0  # "Reconnect camera" button: allow one attempt now
+            left_wait = self.retry_in()
+            if left_wait:
+                raise PrinterError(f"{self.error} Trying again in {left_wait} s.")
             if not (self.thread and self.thread.is_alive()):
                 self.error = None
                 self.thread = threading.Thread(target=self._read, daemon=True)
@@ -197,6 +211,7 @@ class CameraFeed:
             for jpg in frames:
                 with self.lock:
                     self.frame, self.frame_time = jpg, time.time()
+                    self.failures = 0
                     self.new_frame.notify_all()
                     if time.monotonic() - self.last_request > self.IDLE_STOP or self.driver._stop.is_set():
                         break
@@ -219,6 +234,7 @@ class CameraFeed:
 
     def _fail(self, msg):
         with self.lock:
+            self.failures += 1
             self.error, self.error_time = msg, time.monotonic()
             self.new_frame.notify_all()
 
@@ -969,10 +985,10 @@ class BambuDriver(Driver):
         c.on_connect_fail = lambda *a: self._set(
             connected=False, state="offline",
             error="Can't reach the printer on port 8883. Check the IP address and that LAN mode is on.")
-        c.reconnect_delay_set(2, 30)
+        c.reconnect_delay_set(5, 120)
         self.client = c
         try:
-            c.connect_async(self.p["ip"], 8883, keepalive=30)
+            c.connect_async(self.p["ip"], 8883, keepalive=60)
             c.loop_start()
         except Exception as e:  # noqa: BLE001
             self._set(state="offline", error=f"Couldn't connect: {e}")
@@ -997,7 +1013,10 @@ class BambuDriver(Driver):
             return
         self._set(connected=True, error=None)
         client.subscribe(f"device/{self.p['serial']}/report")
-        client.publish(self._req_topic, json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}))
+        # A full status dump is heavy for the printer: at most once every 5 minutes (Bambu's guidance).
+        if time.monotonic() - getattr(self, "_last_pushall", -1e9) > 300:
+            self._last_pushall = time.monotonic()
+            client.publish(self._req_topic, json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}))
 
     def _on_disconnect(self, client, userdata, *args):
         if not self._stop.is_set():
@@ -1084,18 +1103,23 @@ class BambuDriver(Driver):
     # --------------------------------------------------------------- camera
     def camera_frames(self):
         mode = getattr(self, "_cam_mode", None) or self.p.get("camera") or "auto"
+        if mode == "auto":
+            # X1, H2 and similar printers serve RTSPS on port 322; P1/A1 don't. A plain TCP
+            # check decides, without sending anything to the printer's other services.
+            try:
+                socket.create_connection((self.p["ip"], 322), timeout=5).close()
+                mode = "rtsp"
+            except OSError:
+                mode = "jpeg"
+            self._cam_mode = mode
         if mode == "rtsp":
             return self._rtsp_frames()
         try:
             sock = self._jpeg_socket()
         except OSError as e:
-            if mode == "auto":  # X1, H2 and similar printers stream over RTSPS instead
-                self._cam_mode = "rtsp"
-                return self._rtsp_frames()
+            self._cam_mode = None  # detect again next time
             raise PrinterError(f"Camera unavailable ({e.__class__.__name__}). If this is an X1 or H2, "
                                "edit the printer and set the camera type to Auto or X1 / H2.") from e
-        if mode == "auto":
-            self._cam_mode = "jpeg"
         return self._jpeg_frames(sock)
 
     def _jpeg_socket(self):

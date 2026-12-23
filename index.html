@@ -327,13 +327,17 @@ const stateLabel = s => s.state === "idle" ? "Ready" : s.detail || (s.state[0].t
 // and closes it when nobody is looking, so open views never pile up.
 function camLoop(id, img, interval, onState) {
   const my = gen;
-  let after = 0, url = null, stopped = false;
+  let after = 0, url = null, stopped = false, force = false;
   const alive = () => !stopped && my === gen && img.isConnected;
   (async () => {
     while (alive()) {
+      // Don't ask for pictures while the window is minimized or hidden: Printer Hub then
+      // lets the camera connection close instead of restarting it over and over.
+      if (document.hidden) { await new Promise(r => setTimeout(r, 1000)); continue; }
       let wait = interval;
       try {
-        const res = await fetch(`/api/printers/${id}/camera.jpg?after=${after}`, { signal: AbortSignal.timeout(15000) });
+        const res = await fetch(`/api/printers/${id}/camera.jpg?after=${after}${force ? "&force=1" : ""}`, { signal: AbortSignal.timeout(15000) });
+        force = false;
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Camera unavailable.");
         after = parseFloat(res.headers.get("X-Frame-Time")) || 0;
         const blob = await res.blob();
@@ -350,7 +354,7 @@ function camLoop(id, img, interval, onState) {
     }
     if (url) URL.revokeObjectURL(url);
   })();
-  return { stop() { stopped = true; }, restart() { after = 0; } };
+  return { stop() { stopped = true; }, restart() { after = 0; force = true; } };
 }
 
 // ===================================================================== router
@@ -410,7 +414,7 @@ function renderHome() {
     setTimeout(() => camLoop(el.dataset.id, img, 1000, err => {
       ph.classList.toggle("hidden", !err);
       if (err) { img.classList.add("hidden"); if (msg) msg.textContent = err; }
-    }), i * 250);
+    }), i * 600);
   });
   updateHome();
 }
