@@ -13,6 +13,7 @@ a fix raises PATCH (1.0.1), a new feature raises MINOR (1.1.0), and a change tha
   - The print command follows Bambu Studio: `project_file` with `ams_mapping` and `ams_mapping2`; the file address is `file:///sdcard/…` on X1, P1 and A1 printers and `ftp:///…` on newer ones.
 - AMS panel on Bambu printer pages: each slot's material and color, and on the H2D which nozzle each AMS feeds.
 - Bambu printers report their model and firmware version on the printer page.
+- Accent color: choose from nine colors, including Bambu Green, with the palette button in the top bar. The choice is saved in `PrinterHubData\settings.json`, so the app window and any browser use the same color.
 
 ### Fixed
 - H2 series: chamber temperature (and the bed and nozzle temperatures on firmware that only reports them in the newer format) now show instead of "–".

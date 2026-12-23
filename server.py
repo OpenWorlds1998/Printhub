@@ -36,6 +36,7 @@ try:
 except OSError:
     VERSION = "dev"
 DATA_FILE = DATA_DIR / "printers.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
 MAX_UPLOAD = 2 * 1024 ** 3
 TRACKER = None  # set in window mode: quits when the last page closes
 ALLOWED_HOSTS = None  # set in main(); None = any Host header (only when --host opens it to the network)
@@ -63,6 +64,20 @@ def save_printers(printers):
     except OSError:
         pass
     MANAGER.sync(printers)
+
+
+def load_settings():
+    try:
+        return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(settings):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    os.replace(tmp, SETTINGS_FILE)
 
 
 def validate(payload):
@@ -169,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, INDEX_FILE.read_bytes(), "text/html; charset=utf-8")
         if parts == ["api", "printers"]:
             return self._json(200, load_printers())
+        if parts == ["api", "settings"]:
+            return self._json(200, load_settings())
         if parts == ["api", "info"]:
             return self._json(200, {"version": VERSION})
         if parts == ["api", "status"]:
@@ -253,6 +270,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _put(self):
         parts, q = self._route()
+        if parts == ["api", "settings"]:
+            accent = str(self._body().get("accent", ""))
+            if not re.fullmatch(r"[a-z]{2,16}", accent):
+                raise ValueError("Unknown accent color")
+            with _lock:
+                settings = load_settings()
+                settings["accent"] = accent
+                save_settings(settings)
+            return self._json(200, settings)
         if len(parts) == 3 and parts[:2] == ["api", "printers"]:
             clean = validate(self._body())
             with _lock:

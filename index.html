@@ -9,7 +9,7 @@
   :root {
     --bg: #0e1014; --panel: #161920; --panel-2: #1c2028; --line: #262b34; --line-2: #313744;
     --ink: #e7e9ed; --muted: #8b93a1; --faint: #5d6573;
-    --accent: #f97316; --accent-ink: #fff; --accent-soft: rgba(249,115,22,.14);
+    --accent: #f97316; --accent-ink: #fff; --accent-soft: rgba(249,115,22,.14); --accent-line: rgba(249,115,22,.4);
     --good: #22c55e; --good-soft: rgba(34,197,94,.14); --warn: #f59e0b; --warn-soft: rgba(245,158,11,.14);
     --bad: #ef4444; --bad-soft: rgba(239,68,68,.14); --info: #60a5fa; --info-soft: rgba(96,165,250,.14);
     --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
@@ -67,7 +67,7 @@
   .badge { display: inline-flex; align-items: center; gap: .35rem; font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: .22rem .55rem; border-radius: 999px; background: rgba(10,11,14,.78); color: var(--muted); border: 1px solid var(--line-2); }
   .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .badge.idle, .badge.finished { color: var(--good); border-color: rgba(34,197,94,.35); }
-  .badge.printing, .badge.preparing { color: var(--accent); border-color: rgba(249,115,22,.4); }
+  .badge.printing, .badge.preparing { color: var(--accent); border-color: var(--accent-line); }
   .badge.paused, .badge.pausing, .badge.busy, .badge.stopping { color: var(--warn); border-color: rgba(245,158,11,.4); }
   .badge.offline, .badge.error, .badge.failed, .badge.setup, .badge.stopped { color: var(--bad); border-color: rgba(239,68,68,.4); }
   .badge.connecting { color: var(--muted); }
@@ -221,6 +221,12 @@
   .menu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: .5rem .7rem; border-radius: 7px; }
   .menu button:hover { background: var(--line); }
   .menu button.danger { color: #fca5a5; }
+  .swatches-menu { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem; min-width: 260px; }
+  .swatches-menu button { display: flex; align-items: center; gap: .55rem; }
+  .swatches-menu i { width: 16px; height: 16px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+  .swatches-menu button[aria-pressed="true"] { background: var(--line); }
+  .swatches-menu button[aria-pressed="true"]::after { content: "✓"; margin-left: auto; color: var(--muted); }
+  .menu-title { font: 600 11px var(--mono); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; padding: .35rem .7rem .3rem; }
   .menu hr { border: none; border-top: 1px solid var(--line-2); margin: .3rem 0; }
   .creds { font: 11.5px var(--mono); color: var(--muted); padding: .45rem .7rem; }
   #toast { position: fixed; bottom: 1.4rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: .55rem 1rem; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 100; max-width: 90vw; font-weight: 500; }
@@ -236,6 +242,7 @@
   <div class="crumb hidden" id="crumb"><span>/</span><b id="crumbName"></b><span class="mono" id="crumbIp"></span></div>
   <div class="spacer"></div>
   <a class="btn ghost hidden" id="backLink" href="#/">‹ &nbsp;All printers</a>
+  <button class="icon-btn" id="accentBtn" title="Accent color" aria-label="Accent color"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.6 0-1.1-.9-1.6-.9-2.6 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7.5" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg></button>
   <button class="icon-btn hidden" id="detailMenuBtn" title="More">⋯</button>
   <button class="btn primary" id="addBtn">+ &nbsp;Add printer</button>
 </header>
@@ -958,7 +965,7 @@ function openMenu(p, anchor, onCard) {
   };
 }
 document.addEventListener("click", e => {
-  if (menuEl && !menuEl.contains(e.target) && !e.target.closest("[data-menu], #detailMenuBtn")) closeMenu();
+  if (menuEl && !menuEl.contains(e.target) && !e.target.closest("[data-menu], #detailMenuBtn, #accentBtn")) closeMenu();
   if (e.target.closest("[data-close]")) return e.target.closest("dialog").close();
   const mb = e.target.closest("[data-menu]");
   if (mb) { e.stopPropagation(); const p = printerById(mb.closest(".card").dataset.id); return menuEl ? closeMenu() : openMenu(p, mb, true); }
@@ -972,6 +979,43 @@ document.addEventListener("keydown", e => {
 });
 $("#detailMenuBtn").onclick = e => { const p = printerById(route.id); if (p) menuEl ? closeMenu() : openMenu(p, e.currentTarget, false); };
 $("#addBtn").onclick = () => openForm();
+
+// ===================================================================== accent color
+const ACCENTS = {
+  orange: ["Orange", "#f97316"], bambu: ["Bambu Green", "#00ae42"], blue: ["Blue", "#3b82f6"],
+  teal: ["Teal", "#14b8a6"], purple: ["Purple", "#8b5cf6"], pink: ["Pink", "#ec4899"],
+  red: ["Red", "#ef4444"], yellow: ["Yellow", "#eab308", "#111"], slate: ["Graphite", "#94a3b8", "#111"],
+};
+let accent = "orange";
+function applyAccent(key) {
+  if (!ACCENTS[key]) key = "orange";
+  accent = key;
+  const [, hex, ink = "#fff"] = ACCENTS[key];
+  const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(",");
+  const root = document.documentElement.style;
+  root.setProperty("--accent", hex); root.setProperty("--accent-ink", ink);
+  root.setProperty("--accent-soft", `rgba(${rgb},.14)`); root.setProperty("--accent-line", `rgba(${rgb},.4)`);
+  const c = encodeURIComponent(hex);
+  document.querySelector('link[rel="icon"]').href = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%230e1014' stroke='${c}' stroke-width='2.5'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='12' font-weight='700' fill='${c}' text-anchor='middle'%3E3D%3C/text%3E%3C/svg%3E`;
+  try { localStorage.setItem("ph.accent", key); } catch {}
+}
+try { applyAccent(localStorage.getItem("ph.accent") || "orange"); } catch { applyAccent("orange"); }
+api("GET", "/api/settings").then(s => { if (s.accent && s.accent !== accent) applyAccent(s.accent); }).catch(() => {});
+$("#accentBtn").onclick = e => {
+  if (menuEl) return closeMenu();
+  menuEl = document.createElement("div"); menuEl.className = "menu";
+  menuEl.innerHTML = `<div class="menu-title">Accent color</div><div class="swatches-menu">${Object.entries(ACCENTS).map(([k, [name, hex]]) =>
+    `<button data-accent="${k}" aria-pressed="${k === accent}"><i style="background:${hex}"></i>${name}</button>`).join("")}</div>`;
+  document.body.append(menuEl);
+  const r = e.currentTarget.getBoundingClientRect();
+  menuEl.style.top = r.bottom + 6 + "px"; menuEl.style.left = Math.max(8, r.right - menuEl.offsetWidth) + "px";
+  menuEl.onclick = ev => {
+    const b = ev.target.closest("[data-accent]"); if (!b) return;
+    applyAccent(b.dataset.accent);
+    $$("[data-accent]", menuEl).forEach(x => x.setAttribute("aria-pressed", x === b));
+    api("PUT", "/api/settings", { accent: b.dataset.accent }).catch(err => toast(err.message));
+  };
+};
 
 // ===================================================================== data loop
 async function loadPrinters() { printers = await api("GET", "/api/printers"); }
